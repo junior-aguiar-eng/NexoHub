@@ -1,16 +1,13 @@
 import * as pdfjsLib from "pdfjs-dist/legacy/build/pdf.mjs";
 import pdfjsWorker from "pdfjs-dist/legacy/build/pdf.worker.min.mjs?url";
 import { translate } from "../i18n";
-import { withAppBase } from "./app-paths";
+import { getPdfjsStandardFontDataUrl } from "./pdfjs-fonts";
 
 const isTestEnv =
   typeof window === "undefined" ||
   (globalThis as { process?: { env?: { NODE_ENV?: string } } }).process?.env?.NODE_ENV === "test";
 if (!isTestEnv) pdfjsLib.GlobalWorkerOptions.workerSrc = pdfjsWorker;
-const STANDARD_FONT_DATA_URL =
-  typeof window !== "undefined" && window.location?.origin
-    ? new URL(withAppBase("standard_fonts/"), window.location.origin).href
-    : undefined;
+const STANDARD_FONT_DATA_URL = getPdfjsStandardFontDataUrl();
 
 export type MarkdownReadingOrder = "auto" | "rows" | "columns";
 export interface MarkdownConversionOptions {
@@ -284,7 +281,7 @@ export async function convertPdfToMarkdown(
         .flatMap((group) => formatGroup(group, baseSize, options))
         .join("\n\n");
       return options.includePageBreaks !== false && parsed.length > 1
-        ? `<!-- Página ${pageNumber} -->\n\n${text}`
+        ? `${translate("pdfToMarkdown.pageCommentMarker").replace("{page}", String(pageNumber))}\n\n${text}`
         : text;
     });
     const markdown = pages

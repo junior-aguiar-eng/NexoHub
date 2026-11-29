@@ -102,7 +102,7 @@ Inventário gerado por `pnpm licenses:generate` a partir dos lockfiles e do ambi
 | JavaScript | @jsquash/webp | 1.5.0 | Apache-2.0 |
 | JavaScript | @napi-rs/canvas-win32-x64-msvc | 1.0.9 | MIT |
 | JavaScript | @napi-rs/canvas | 1.0.9 | MIT |
-| JavaScript | @oxc-project/types | 0.155.0 | MIT |
+| JavaScript | @oxc-project/types | 0.160.0 | MIT |
 | JavaScript | @pdf-lib/fontkit | 1.1.1 | MIT |
 | JavaScript | @pdf-lib/standard-fonts | 1.0.0 | MIT |
 | JavaScript | @pdf-lib/upng | 1.0.1 | MIT |
@@ -117,7 +117,7 @@ Inventário gerado por `pnpm licenses:generate` a partir dos lockfiles e do ambi
 | JavaScript | @protobufjs/path | 1.1.2 | BSD-3-Clause |
 | JavaScript | @protobufjs/pool | 1.1.0 | BSD-3-Clause |
 | JavaScript | @protobufjs/utf8 | 1.1.2 | BSD-3-Clause |
-| JavaScript | @rolldown/binding-win32-x64-msvc | 1.2.15 | MIT |
+| JavaScript | @rolldown/binding-win32-x64-msvc | 1.3.4 | MIT |
 | JavaScript | @rolldown/pluginutils | 1.0.1 | MIT |
 | JavaScript | @standard-schema/spec | 1.1.0 | MIT |
 | JavaScript | @tailwindcss/node | 4.3.5 | MIT |
@@ -235,6 +235,7 @@ Inventário gerado por `pnpm licenses:generate` a partir dos lockfiles e do ambi
 | JavaScript | motion | 12.23.24 | MIT |
 | JavaScript | multimath | 3.0.0 | MIT |
 | JavaScript | nanoid | 3.3.20 | MIT |
+| JavaScript | napi-windows-process-start-time | 0.1.0 | MIT |
 | JavaScript | node-fetch | 2.7.0 | MIT |
 | JavaScript | normalize-path | 2.1.1 | MIT |
 | JavaScript | nspell | 2.1.5 | MIT |
@@ -258,7 +259,7 @@ Inventário gerado por `pnpm licenses:generate` a partir dos lockfiles e do ambi
 | JavaScript | playwright-core | 1.65.0 | Apache-2.0 |
 | JavaScript | playwright | 1.65.0 | Apache-2.0 |
 | JavaScript | pngjs | 7.0.0 | MIT |
-| JavaScript | postcss | 8.5.31 | MIT |
+| JavaScript | postcss | 8.5.33 | MIT |
 | JavaScript | pretty-format | 27.5.1 | MIT |
 | JavaScript | protobufjs | 7.6.6 | BSD-3-Clause |
 | JavaScript | punycode | 2.3.1 | MIT |
@@ -272,7 +273,7 @@ Inventário gerado por `pnpm licenses:generate` a partir dos lockfiles e do ambi
 | JavaScript | require-directory | 2.1.1 | MIT |
 | JavaScript | require-from-string | 2.0.2 | MIT |
 | JavaScript | reselect | 5.3.0 | MIT |
-| JavaScript | rolldown | 1.2.15 | MIT |
+| JavaScript | rolldown | 1.3.4 | MIT |
 | JavaScript | safe-buffer | 5.1.2 | MIT |
 | JavaScript | saxes | 6.0.0 | ISC |
 | JavaScript | scheduler | 0.27.0 | MIT |
@@ -308,7 +309,7 @@ Inventário gerado por `pnpm licenses:generate` a partir dos lockfiles e do ambi
 | JavaScript | undici | 8.12.3 | MIT |
 | JavaScript | unixify | 1.0.0 | MIT |
 | JavaScript | use-sync-external-store | 1.7.0 | MIT |
-| JavaScript | vite | 8.3.5 | MIT |
+| JavaScript | vite | 8.4.0 | MIT |
 | JavaScript | vitest | 4.1.12 | MIT |
 | JavaScript | w3c-xmlserializer | 5.0.0 | MIT |
 | JavaScript | wasm-feature-detect | 1.9.0 | Apache-2.0 |
@@ -339,7 +340,7 @@ Inventário gerado por `pnpm licenses:generate` a partir dos lockfiles e do ambi
 | Python | idna | 3.19 | BSD-3-Clause |
 | Python | iniconfig | 2.3.0 | MIT |
 | Python | lxml | 6.1.2 | BSD-3-Clause |
-| Python | nexohub-document-engine | 0.2.7 | MPL-2.0 |
+| Python | nexohub-document-engine | 0.2.8 | MPL-2.0 |
 | Python | numpy | 2.5.2 | BSD-3-Clause AND 0BSD AND MIT AND Zlib AND CC0-1.0 |
 | Python | omegaconf | 2.3.1 | BSD-3-Clause |
 | Python | onnxruntime | 1.29.0 | MIT License |
@@ -590,9 +591,9 @@ Inventário gerado por `pnpm licenses:generate` a partir dos lockfiles e do ambi
 | Rust | ndk-sys | 0.6.0+11769913 | MIT OR Apache-2.0 |
 | Rust | ndk | 0.9.0 | MIT OR Apache-2.0 |
 | Rust | new_debug_unreachable | 1.0.6 | MIT |
-| Rust | nexohub-core | 0.2.7 | MPL-2.0 |
-| Rust | nexohub-desktop | 0.2.7 | MPL-2.0 |
-| Rust | nexohub-server | 0.2.7 | MPL-2.0 |
+| Rust | nexohub-core | 0.2.8 | MPL-2.0 |
+| Rust | nexohub-desktop | 0.2.8 | MPL-2.0 |
+| Rust | nexohub-server | 0.2.8 | MPL-2.0 |
 | Rust | nom | 8.0.0 | MIT |
 | Rust | num_enum_derive | 0.7.6 | BSD-3-Clause OR MIT OR Apache-2.0 |
 | Rust | num_enum | 0.7.6 | BSD-3-Clause OR MIT OR Apache-2.0 |

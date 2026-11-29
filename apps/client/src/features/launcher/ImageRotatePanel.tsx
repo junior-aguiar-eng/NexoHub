@@ -75,7 +75,7 @@ export function ImageRotatePanel({
             <span className="font-bold text-text-primary">{fileName}</span>
             <span>•</span>
             <span className="px-2 py-0.5 rounded-md bg-blue-500/10 text-blue-600 font-bold">
-              {angle}° rotação
+              {translate("imageRotate.angleBadge").replace("{angle}", String(angle))}
             </span>
             <span>•</span>
             <span>
@@ -87,7 +87,9 @@ export function ImageRotatePanel({
       <div data-workspace-part="options">
         {/* Controles de Rotação Rápida */}
         <div className="flex flex-col gap-3">
-          <span className="text-xs font-bold text-text-secondary">Ações de Rotação</span>
+          <span className="text-xs font-bold text-text-secondary">
+            {translate("imageRotate.actionsTitle")}
+          </span>
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
             <button
               type="button"

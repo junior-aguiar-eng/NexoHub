@@ -1,3 +1,5 @@
+import { translate } from "@/i18n";
+
 // Cria um pacote ZIP real em memória (formato PKZip sem compressão - Store)
 export function createZipArchive(files: Array<{ name: string; data: Uint8Array }>): Uint8Array {
   const localHeaders: Uint8Array[] = [];
@@ -112,8 +114,8 @@ export function createSvgPageThumbnail(
   const svg = `
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 160 220" width="160" height="220">
   <rect x="10" y="10" width="140" height="200" rx="6" fill="#f8fafc" stroke="#cbd5e1" stroke-width="1.5" />
-  <text x="80" y="104" font-family="system-ui, sans-serif" font-size="11" fill="#64748b" text-anchor="middle">Prévia indisponível</text>
-  <text x="80" y="124" font-family="system-ui, sans-serif" font-size="11" fill="#64748b" text-anchor="middle">Pág. ${pageNumber} de ${totalPages}</text>
+  <text x="80" y="104" font-family="system-ui, sans-serif" font-size="11" fill="#64748b" text-anchor="middle">${translate("common.previewUnavailable")}</text>
+  <text x="80" y="124" font-family="system-ui, sans-serif" font-size="11" fill="#64748b" text-anchor="middle">${translate("common.pageShortOfTotal").replace("{page}", String(pageNumber)).replace("{total}", String(totalPages))}</text>
 </svg>`.trim();
   return `data:image/svg+xml;utf8,${encodeURIComponent(svg)}`;
 }

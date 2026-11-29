@@ -187,10 +187,14 @@ pub fn configure_installation_root(root: PathBuf) {
     let _ = INSTALLATION_ROOT.set(root);
 }
 
+pub fn configured_installation_root() -> Option<PathBuf> {
+    INSTALLATION_ROOT.get().cloned()
+}
+
 fn installation_root() -> Option<PathBuf> {
     env::var_os("NEXOHUB_LANGUAGETOOL_DIR")
         .map(PathBuf::from)
-        .or_else(|| INSTALLATION_ROOT.get().cloned())
+        .or_else(configured_installation_root)
 }
 
 fn checksum_value(checksum: &str) -> CoreResult<&str> {

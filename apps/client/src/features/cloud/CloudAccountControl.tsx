@@ -2,7 +2,7 @@ import type { CloudParticipant, CloudUsage } from "@nexohub/contracts";
 import { UserRound } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { translate as t } from "@/i18n";
-import { withAppBase } from "@/platform/app-paths";
+import { handleSpaLinkClick, withAppBase } from "@/platform/app-paths";
 import type { CloudAccountPort } from "@/platform/cloud-account";
 import { CloudIdentityError, type CloudProfile } from "@/platform/cloud-identity";
 import { AccountAvatar } from "./AccountAvatar";
@@ -197,7 +197,11 @@ export function CloudAccountControl({ account: provided }: { account?: CloudAcco
                   </p>
                 </>
               )}
-              <a className="cloud-account-link" href={withAppBase("/conta")}>
+              <a
+                className="cloud-account-link"
+                href={withAppBase("/conta")}
+                onClick={handleSpaLinkClick("/conta", () => setOpen(false))}
+              >
                 {t("account.page.open")}
               </a>
               <button type="button" disabled={busy} onClick={signOut}>

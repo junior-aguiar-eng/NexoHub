@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import {
   activeToolIds,
   browserSupportedToolIds,
+  buildHttpSupportedToolIds,
   httpSupportedToolIds,
   tauriSupportedToolIds,
   universalBrowserToolIds,
@@ -28,12 +29,19 @@ describe("Fonte única de disponibilidade de ferramentas", () => {
     expect(browserSupportedToolIds.has("pdf-to-powerpoint")).toBe(false);
   });
 
-  it("expõe Office-para-PDF na Web Híbrida e toda a suíte Office no Desktop", () => {
-    expect(httpSupportedToolIds.size).toBe(41);
-    expect(httpSupportedToolIds.has("word-to-pdf")).toBe(true);
-    expect(httpSupportedToolIds.has("excel-to-pdf")).toBe(true);
-    expect(httpSupportedToolIds.has("powerpoint-to-pdf")).toBe(true);
+  it("restringe a Web Híbrida às 38 ferramentas reais com cloudEnabled=false e inclui Office-para-PDF apenas com cloudEnabled=true", () => {
+    expect(httpSupportedToolIds.size).toBe(38);
+    expect(httpSupportedToolIds.has("word-to-pdf")).toBe(false);
+    expect(httpSupportedToolIds.has("excel-to-pdf")).toBe(false);
+    expect(httpSupportedToolIds.has("powerpoint-to-pdf")).toBe(false);
     expect(httpSupportedToolIds.has("pdf-to-powerpoint")).toBe(false);
+
+    const cloudHttpToolIds = buildHttpSupportedToolIds({ cloudEnabled: true });
+    expect(cloudHttpToolIds.size).toBe(41);
+    expect(cloudHttpToolIds.has("word-to-pdf")).toBe(true);
+    expect(cloudHttpToolIds.has("excel-to-pdf")).toBe(true);
+    expect(cloudHttpToolIds.has("powerpoint-to-pdf")).toBe(true);
+    expect(cloudHttpToolIds.has("pdf-to-powerpoint")).toBe(false);
 
     expect(tauriSupportedToolIds).toBe(activeToolIds);
     expect(tauriSupportedToolIds.size).toBe(42);

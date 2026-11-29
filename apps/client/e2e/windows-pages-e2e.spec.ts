@@ -1,9 +1,9 @@
 import { type ChildProcess, spawn } from "node:child_process";
-import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
 import net from "node:net";
 import os from "node:os";
 import path from "node:path";
-import { type Browser, chromium, expect, type Page, test } from "@playwright/test";
+import { type Browser, chromium, expect, type Locator, type Page, test } from "@playwright/test";
 import { strFromU8, unzipSync } from "fflate";
 import { degrees, PDFDocument, PDFName } from "pdf-lib";
 import { getDocument } from "pdfjs-dist/legacy/build/pdf.mjs";
@@ -13,6 +13,42 @@ let app: ChildProcess;
 let browser: Browser;
 let page: Page;
 let profile: string;
+let e2eDialogDir: string;
+
+async function clearDialogDir() {
+  if (!e2eDialogDir) return;
+  for (const entry of await readdir(e2eDialogDir)) {
+    await rm(path.join(e2eDialogDir, entry), { recursive: true, force: true });
+  }
+}
+
+async function waitForDialogExport(extension: string): Promise<Uint8Array> {
+  const suffix = `.${extension.toLowerCase()}`;
+  let exportedFile = "";
+  await expect
+    .poll(
+      async () => {
+        const entries = await readdir(e2eDialogDir);
+        for (const entry of entries) {
+          if (!entry.toLowerCase().endsWith(suffix) || entry.endsWith(".tmp")) continue;
+          const candidate = path.join(e2eDialogDir, entry);
+          try {
+            const info = await stat(candidate);
+            if (info.isFile() && info.size > 0) {
+              exportedFile = candidate;
+              return info.size;
+            }
+          } catch {
+            // arquivo ainda em publicação atômica
+          }
+        }
+        return 0;
+      },
+      { timeout: 120000 },
+    )
+    .toBeGreaterThan(0);
+  return new Uint8Array(await readFile(exportedFile));
+}
 
 async function launchWindowsApp() {
   const executable = process.env.NEXOHUB_DESKTOP_EXE;
@@ -27,9 +63,11 @@ async function launchWindowsApp() {
     server.close((error) => (error ? reject(error) : resolve())),
   );
   profile ||= await mkdtemp(path.join(os.tmpdir(), "nexohub-pages-e2e-"));
+  e2eDialogDir ||= await mkdtemp(path.join(os.tmpdir(), "nexohub-e2e-dialog-"));
   app = spawn(executable, [], {
     env: {
       ...process.env,
+      NEXOHUB_E2E_DIALOG_DIR: e2eDialogDir,
       WEBVIEW2_USER_DATA_FOLDER: profile,
       WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: `--remote-debugging-port=${port}${process.env.NEXOHUB_NETWORK_HTTP1 === "1" ? " --disable-http2 --disable-quic" : ""}${process.env.NEXOHUB_NETWORK_LOG ? ` --log-net-log="${process.env.NEXOHUB_NETWORK_LOG}"` : ""}`,
     },
@@ -56,10 +94,14 @@ async function launchWindowsApp() {
 
 test.beforeAll(launchWindowsApp);
 
+test.afterEach(clearDialogDir);
+
 test.afterAll(async () => {
   if (browser) await browser.close();
   if (app) app.kill();
   if (profile) await rm(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 500 });
+  if (e2eDialogDir)
+    await rm(e2eDialogDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 500 });
 });
 
 for (const tool of [
@@ -181,9 +223,11 @@ async function uploadPdf(route: string, bytes: Uint8Array) {
     });
 }
 
-async function resultBytes() {
-  const download = page.getByRole("button", { name: /Baixar arquivo gerado/i });
-  await expect(download).toBeVisible({ timeout: 120000 });
+async function resultBytes(
+  download: Locator = page.getByRole("button", { name: /Baixar arquivo gerado/i }),
+  timeout = 120000,
+) {
+  await expect(download).toBeVisible({ timeout });
   await page.evaluate(() => {
     const original = Blob.prototype.arrayBuffer;
     Object.assign(window, {
@@ -491,15 +535,8 @@ test("Windows: PDF para Word exporta texto em DOCX", async () => {
     .getByTestId("pdf-word-idle")
     .getByRole("button", { name: /Converter para Word/i })
     .click();
-  const link = page.getByRole("link", { name: /Baixar documento Word/i });
-  await expect(link).toBeVisible({ timeout: 30000 });
-  const bytes = new Uint8Array(
-    await link.evaluate(async (element) =>
-      Array.from(
-        new Uint8Array(await (await fetch((element as HTMLAnchorElement).href)).arrayBuffer()),
-      ),
-    ),
-  );
+  const button = page.getByRole("button", { name: /Baixar documento Word/i });
+  const bytes = await resultBytes(button, 30000);
   expect(strFromU8(unzipSync(bytes)["word/document.xml"])).toContain("Conteudo original");
 });
 
@@ -524,15 +561,8 @@ test("Windows: extração de imagem recupera JPEG original", async () => {
   await page.getByRole("checkbox").uncheck();
   await page.locator(".ilovepdf-action-red-btn").click();
   await expect(page.getByRole("button", { name: /Selecionar imagem_p1/ })).toBeVisible();
-  const link = page.getByRole("link", { name: /Baixar imagens selecionadas/ });
-  await expect(link).toBeVisible();
-  const bytes = new Uint8Array(
-    await link.evaluate(async (element) =>
-      Array.from(
-        new Uint8Array(await (await fetch((element as HTMLAnchorElement).href)).arrayBuffer()),
-      ),
-    ),
-  );
+  const button = page.getByRole("button", { name: /Baixar imagens selecionadas/ });
+  const bytes = await resultBytes(button);
   expect(Buffer.from(bytes)).toEqual(jpeg);
 });
 
@@ -561,22 +591,10 @@ test("Windows: salvar o resultado abre diálogo nativo e grava PDF", async () =>
   await page.getByRole("button", { name: "Digitar / Colar Código HTML", exact: true }).click();
   await page.getByTestId("html-code-input").fill("<p>Resultado salvo no Windows</p>");
   await page.locator(".ilovepdf-action-red-btn").click();
+  await clearDialogDir();
   await page.getByRole("button", { name: /Baixar arquivo gerado/i }).click();
-  const output = test.info().outputPath("resultado.pdf");
-  console.log(`Selecione o destino de teste: ${output}`);
-  await expect
-    .poll(
-      async () => {
-        try {
-          return (await readFile(output)).length;
-        } catch {
-          return 0;
-        }
-      },
-      { timeout: 120000 },
-    )
-    .toBeGreaterThan(0);
-  const task = getDocument({ data: new Uint8Array(await readFile(output)), useSystemFonts: true });
+  const bytes = await waitForDialogExport("pdf");
+  const task = getDocument({ data: bytes.slice(), useSystemFonts: true });
   try {
     const doc = await task.promise;
     const content = await (await doc.getPage(1)).getTextContent();
@@ -618,22 +636,9 @@ for (const [route, extension] of [
       await expect(page.getByRole("region", { name: "Imagens do lote" })).toBeVisible();
     }
     await page.locator(".ilovepdf-action-red-btn").click();
+    await clearDialogDir();
     await page.getByRole("button", { name: /Baixar arquivo gerado/i }).click();
-    const output = test.info().outputPath(`resultado.${extension}`);
-    console.log(`Selecione o destino de teste: ${output}`);
-    await expect
-      .poll(
-        async () => {
-          try {
-            return (await readFile(output)).length;
-          } catch {
-            return 0;
-          }
-        },
-        { timeout: 120000 },
-      )
-      .toBeGreaterThan(0);
-    const bytes = await readFile(output);
+    const bytes = await waitForDialogExport(extension);
     if (extension === "xlsx") {
       expect(strFromU8(unzipSync(bytes)["xl/worksheets/sheet1.xml"])).toContain("00123");
     } else {

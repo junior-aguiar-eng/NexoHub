@@ -13,6 +13,7 @@ import {
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { translate } from "@/i18n";
+import { saveOrDownloadBlob } from "@/platform/save-output";
 
 type ReviewDocumentPanelProps = {
   reviewFindings: readonly ReviewFinding[];
@@ -27,6 +28,7 @@ type ReviewDocumentPanelProps = {
   progressStatusMessage?: string;
   accentColor?: string;
   outputFileName?: string;
+  onSaveOutput?: (blob: Blob, fileName: string) => Promise<boolean>;
 };
 
 export function ReviewDocumentPanel({
@@ -42,8 +44,10 @@ export function ReviewDocumentPanel({
   progressStatusMessage,
   accentColor = "#6366f1",
   outputFileName = "documento_revisado.txt",
+  onSaveOutput,
 }: ReviewDocumentPanelProps) {
   const [copied, setCopied] = useState(false);
+  const [saveError, setSaveError] = useState<string | null>(null);
 
   async function handleCopy() {
     if (!reviewedText) return;
@@ -54,17 +58,19 @@ export function ReviewDocumentPanel({
     } catch {}
   }
 
-  function handleDownload() {
+  async function handleDownload() {
     if (!reviewedText) return;
+    setSaveError(null);
     const blob = new Blob([reviewedText], { type: "text/plain;charset=utf-8" });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = outputFileName;
-    document.body.appendChild(a);
-    a.click();
-    document.body.removeChild(a);
-    URL.revokeObjectURL(url);
+    try {
+      await saveOrDownloadBlob(
+        onSaveOutput ? (req) => onSaveOutput(req.blob, req.fileName) : undefined,
+        blob,
+        outputFileName,
+      );
+    } catch {
+      setSaveError(translate("dedicated.errorSaving"));
+    }
   }
 
   const wordCount = reviewedText.trim() ? reviewedText.trim().split(/\s+/).length : 0;
@@ -234,7 +240,7 @@ export function ReviewDocumentPanel({
           >
             <span>
               <Sparkles size={14} style={{ display: "inline", marginRight: "4px" }} />
-              {progressStatusMessage || "Processando revisão textual..."}
+              {progressStatusMessage || translate("workspace.review.processingStatus")}
             </span>
             <span>{progressPercent}%</span>
           </div>
@@ -393,7 +399,9 @@ export function ReviewDocumentPanel({
                           marginTop: "0.2rem",
                         }}
                       >
-                        <span style={{ fontSize: "0.7rem", color: "#94a3b8" }}>Opções:</span>
+                        <span style={{ fontSize: "0.7rem", color: "#94a3b8" }}>
+                          {translate("workspace.review.optionsLabel")}
+                        </span>
                         {finding.suggestions.slice(0, 4).map((alt) => (
                           <button
                             type="button"
@@ -539,7 +547,7 @@ export function ReviewDocumentPanel({
             <Button
               variant="ghost"
               size="compact"
-              onClick={handleDownload}
+              onClick={() => void handleDownload()}
               disabled={!reviewedText}
               style={{ fontSize: "0.75rem" }}
             >
@@ -548,6 +556,12 @@ export function ReviewDocumentPanel({
             </Button>
           </div>
         </div>
+
+        {saveError && (
+          <p role="alert" style={{ margin: 0, fontSize: "0.8rem", color: "#dc2626" }}>
+            {saveError}
+          </p>
+        )}
 
         <textarea
           className="text-review-textarea"

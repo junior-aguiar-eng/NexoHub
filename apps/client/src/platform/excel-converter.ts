@@ -1,7 +1,8 @@
 import * as pdfjsLib from "pdfjs-dist";
 import pdfjsWorker from "pdfjs-dist/build/pdf.worker.min.mjs?url";
-import { withAppBase } from "./app-paths";
+import { translate } from "@/i18n";
 import { createZipArchive } from "./browser-pdf-utils";
+import { getPdfjsStandardFontDataUrl } from "./pdfjs-fonts";
 
 const isTestEnv =
   typeof window === "undefined" ||
@@ -19,10 +20,7 @@ if (typeof window !== "undefined" && !isTestEnv) {
   }
 }
 
-const STANDARD_FONT_DATA_URL =
-  typeof window !== "undefined" && window.location?.origin
-    ? new URL(withAppBase("standard_fonts/"), window.location.origin).href
-    : undefined;
+const STANDARD_FONT_DATA_URL = getPdfjsStandardFontDataUrl();
 
 export interface PdfToExcelOptions {
   readonly outputFormat?: "xlsx" | "csv";
@@ -883,7 +881,11 @@ export async function extractPdfSpreadsheetData(
           });
           return row;
         });
-      sheets.push({ name: `Página ${pageNum}`, pageIndex: pageNum - 1, rows });
+      sheets.push({
+        name: translate("platform.excel.sheetPageName").replace("{page}", String(pageNum)),
+        pageIndex: pageNum - 1,
+        rows,
+      });
       page.cleanup();
     }
     options.signal?.throwIfAborted();

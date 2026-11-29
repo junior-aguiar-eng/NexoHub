@@ -26,7 +26,7 @@
         {
           "path": "apps/client/src/platform/launcher-tool-runner.test.ts",
           "kind": "generator",
-          "sha256": "5d2a7b91db00ce0854d54742ff72136ff24396615356fb38a14175271d0e58d3"
+          "sha256": "89b4d5705661b0b231f4d5e8cbecdeecf58e5cfa89d5b0330cac13c3ce8d27e9"
         }
       ]
     },
@@ -483,7 +483,7 @@
         {
           "path": "apps/client/src/platform/launcher-tool-runner.test.ts",
           "kind": "generator",
-          "sha256": "5d2a7b91db00ce0854d54742ff72136ff24396615356fb38a14175271d0e58d3"
+          "sha256": "89b4d5705661b0b231f4d5e8cbecdeecf58e5cfa89d5b0330cac13c3ce8d27e9"
         },
         {
           "path": "apps/client/src/platform/document-reader.test.ts",
@@ -758,7 +758,7 @@
         {
           "path": "crates/nexohub-core/src/office_engine.rs",
           "kind": "generator",
-          "sha256": "f2aa5ff0f4086b3684edec39f722bb998357c0876a0e112ad9093d63041b39be"
+          "sha256": "6502755eb882790b44ee81c8268d3de39eaa20867fbf5bca74fef63d339fd8e7"
         },
         {
           "path": "apps/client/src/platform/office-client.test.ts",
@@ -780,7 +780,7 @@
         {
           "path": "apps/client/src/platform/pdf-summarizer.ts",
           "kind": "generator",
-          "sha256": "623b28a4abbc70f32a784e5a9047cb1c5ef0bd0d58dd7f984552b862285e1e4a"
+          "sha256": "d818b5ca4cfc311af0a142196f32466e32b67a3e33fddd65b8c7f17789794908"
         },
         {
           "path": "apps/client/src/platform/pdf-summarizer.test.ts",
@@ -790,7 +790,7 @@
         {
           "path": "apps/client/src/features/launcher/PdfSummarizePanel.test.tsx",
           "kind": "generator",
-          "sha256": "188ec47c6085f81198001b398010a491441c186cfd38ba75dda5b56fc34234f3"
+          "sha256": "663ef575fe3a0e990aa9b93a6376ab36cc1ea30a1f5fd105ecd66cfa113e4b13"
         },
         {
           "path": "apps/client/e2e/pdf-summarize-quality.spec.ts",

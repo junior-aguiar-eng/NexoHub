@@ -16,8 +16,9 @@ import {
 import { zlibSync } from "fflate";
 import * as pdfjsLib from "pdfjs-dist/legacy/build/pdf.mjs";
 import pdfjsWorker from "pdfjs-dist/legacy/build/pdf.worker.min.mjs?url";
-import { withAppBase } from "./app-paths";
+import { translate } from "../i18n";
 import { type BrowserOcrOptions, type BrowserOcrOutcome, performBrowserOcr } from "./browser-ocr";
+import { getPdfjsStandardFontDataUrl } from "./pdfjs-fonts";
 
 const isTestEnv =
   typeof window === "undefined" ||
@@ -35,10 +36,7 @@ if (typeof window !== "undefined" && !isTestEnv) {
   }
 }
 
-const STANDARD_FONT_DATA_URL =
-  typeof window !== "undefined" && window.location?.origin
-    ? new URL(withAppBase("standard_fonts/"), window.location.origin).href
-    : undefined;
+const STANDARD_FONT_DATA_URL = getPdfjsStandardFontDataUrl();
 
 const NUMBERED_LIST_REF = "nexohub-numbered-list";
 const MAX_IMAGE_PIXELS = 12_000_000;
@@ -1521,8 +1519,14 @@ export async function convertPdfToWord(
               },
               altText: {
                 name: `imagem_p${pageData.pageNumber}_${counters.imageCount + 1}`,
-                title: `Imagem página ${pageData.pageNumber}`,
-                description: `Imagem extraída da página ${pageData.pageNumber}`,
+                title: translate("pdfToWord.extractedImageTitle").replace(
+                  "{page}",
+                  String(pageData.pageNumber),
+                ),
+                description: translate("pdfToWord.extractedImageDesc").replace(
+                  "{page}",
+                  String(pageData.pageNumber),
+                ),
               },
             }),
           ],
@@ -1552,7 +1556,7 @@ export async function convertPdfToWord(
       new Paragraph({
         children: [
           new TextRun({
-            text: "Aviso: Este documento PDF parece ser uma digitalização/imagem e não contém texto vetorial selecionável.",
+            text: translate("pdfToWord.scannedDocxWarning"),
             bold: true,
             color: "E11D48",
           }),
@@ -1561,7 +1565,7 @@ export async function convertPdfToWord(
       new Paragraph({
         children: [
           new TextRun({
-            text: "Para extrair o texto de documentos escaneados, utilize a ferramenta OCR (Reconhecimento Óptico de Caracteres) do NexoHub.",
+            text: translate("pdfToWord.scannedDocxAction"),
             italics: true,
           }),
         ],

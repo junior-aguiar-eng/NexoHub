@@ -1,3 +1,4 @@
+import type { OcrLineResult } from "@nexohub/contracts";
 import { ToolRunError } from "@nexohub/tool-sdk";
 import {
   ArrowLeft,
@@ -100,6 +101,40 @@ function errorMessage(cause: unknown) {
   };
   return t(keys[code] ?? "error");
 }
+function clamp(value: number, min: number, max: number): number {
+  return Math.max(min, Math.min(max, value));
+}
+export function mapOcrLineToEditorElement(
+  line: OcrLineResult,
+  pageIndex: number,
+  logicalPageSize: { width: number; height: number },
+  id: string,
+): EditorElement {
+  const [x0, y0, x1, y1] = line.bounds;
+  const rawW = Math.max(1, x1 - x0);
+  const rawH = Math.max(1, y1 - y0);
+  const baseW = Math.max(1, line.pageWidth ?? logicalPageSize.width);
+  const baseH = Math.max(1, line.pageHeight ?? logicalPageSize.height);
+  const x = clamp(x0 / baseW, 0.01, 0.95);
+  const y = clamp(y0 / baseH, 0.01, 0.95);
+  const width = clamp(rawW / baseW, 0.02, 1 - x);
+  const height = clamp(rawH / baseH, 0.015, Math.min(0.25, 1 - y));
+  const fontSize = clamp(Math.round((rawH / baseH) * logicalPageSize.height * 0.8), 8, 36);
+  return {
+    id,
+    page: pageIndex,
+    kind: "text",
+    x,
+    y,
+    width,
+    height,
+    color: "#0f172a",
+    text: line.text,
+    font: "Helvetica",
+    fontSize,
+    align: "left",
+  };
+}
 interface Props {
   documentCore: DocumentCorePort;
   onBack: () => void;
@@ -196,7 +231,18 @@ export function PdfEditorPanel({ documentCore, onBack, initialFiles = [] }: Prop
     (o) => o.id === selected || o.memberIds.includes(selected ?? ""),
   );
   const [ocrBusy, setOcrBusy] = useState(false);
+  const ocrController = useRef<AbortController | null>(null);
+  const ocrScope = useRef<{ file?: File; page: number }>({ file, page });
   const inlineTextareaRef = useRef<HTMLTextAreaElement | null>(null);
+
+  useEffect(() => {
+    if (ocrScope.current.file !== file || ocrScope.current.page !== page) {
+      ocrScope.current = { file, page };
+      ocrController.current?.abort();
+      ocrController.current = null;
+      setOcrBusy(false);
+    }
+  }, [file, page]);
 
   const updateInlineReplacementText = useCallback(
     (nextText: string) => {
@@ -217,46 +263,45 @@ export function PdfEditorPanel({ documentCore, onBack, initialFiles = [] }: Prop
 
   async function runOcrForCurrentPage() {
     if (!file || !info || ocrBusy) return;
+    ocrController.current?.abort();
+    const abort = new AbortController();
+    ocrController.current = abort;
     setOcrBusy(true);
     setError(undefined);
     try {
       const { performBrowserOcr } = await import("@/platform/browser-ocr");
-      const ocr = await performBrowserOcr(file, { language: "por" });
+      const ocr = await performBrowserOcr(file, { language: "por", signal: abort.signal });
+      if (abort.signal.aborted) return;
       const pageLines = ocr.lines.filter(
         (l) => l.pageNumber === page + 1 && l.text.trim().length > 0,
       );
       if (pageLines.length === 0) {
-        setError("Nenhum texto legível foi encontrado pelo OCR nesta página.");
+        setError(translate("pdfEditor.ocrNoTextError"));
         return;
       }
-      const newElements: EditorElement[] = pageLines.slice(0, 80).map((line, idx) => {
-        const [lx, ly, lw, lh] = line.bounds;
-        return {
-          id: `ocr-${page}-${Date.now()}-${idx}`,
-          page,
-          kind: "text",
-          x: Math.max(0.01, Math.min(0.95, lx / Math.max(1, info.width))),
-          y: Math.max(0.01, Math.min(0.95, ly / Math.max(1, info.height))),
-          width: Math.max(0.1, Math.min(0.95, lw / Math.max(1, info.width))),
-          height: Math.max(0.025, Math.min(0.2, lh / Math.max(1, info.height))),
-          color: "#0f172a",
-          text: line.text,
-          font: "Helvetica",
-          fontSize: Math.max(8, Math.min(36, Math.round(lh * 0.8))),
-          align: "left",
-        };
-      });
+      const newElements: EditorElement[] = pageLines
+        .slice(0, 80)
+        .map((line, idx) =>
+          mapOcrLineToEditorElement(line, page, info, `ocr-${page}-${Date.now()}-${idx}`),
+        );
       const next = {
         ...history.present,
         elements: [...history.present.elements, ...newElements],
       };
-      await commit(commitEditorSnapshot(history, next));
+      const applied = await commit(commitEditorSnapshot(history, next));
+      if (abort.signal.aborted || applied !== true) return;
       setMode("select");
-      setStatus("Texto reconhecido via OCR e pronto para edição.");
-    } catch {
-      setError("Não foi possível executar o OCR nesta página.");
+      setStatus(translate("pdfEditor.ocrReadyStatus"));
+    } catch (cause) {
+      if (abort.signal.aborted || (cause instanceof DOMException && cause.name === "AbortError")) {
+        return;
+      }
+      setError(translate("pdfEditor.ocrFailedError"));
     } finally {
-      setOcrBusy(false);
+      if (ocrController.current === abort) {
+        ocrController.current = null;
+        setOcrBusy(false);
+      }
     }
   }
   const replacementIssue =
@@ -279,6 +324,8 @@ export function PdfEditorPanel({ documentCore, onBack, initialFiles = [] }: Prop
     () => () => {
       generation.current++;
       controller.current?.abort();
+      ocrController.current?.abort();
+      ocrController.current = null;
       previewCache.current.clear();
     },
     [],
@@ -1282,7 +1329,7 @@ export function PdfEditorPanel({ documentCore, onBack, initialFiles = [] }: Prop
                     disabled={busy || ocrBusy}
                     onClick={() => void runOcrForCurrentPage()}
                   >
-                    {ocrBusy ? "Reconhecendo texto (OCR)…" : "Reconhecer texto (OCR) para editar"}
+                    {ocrBusy ? translate("pdfEditor.ocrRunning") : translate("pdfEditor.ocrButton")}
                   </button>
                 </div>
               )}

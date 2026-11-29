@@ -17,12 +17,15 @@ export type SecurityFormPanelProps = {
   toolId: string;
   files: File[];
   fileInputRef: RefObject<HTMLInputElement | null>;
+  status?: "idle" | "running" | "success" | "error";
+  errorMessage?: string | null;
   pdfPageCount: number;
   firstPageThumb: string;
   allPageThumbnails: string[];
   previewEpoch: number;
   handlePreviewPageChange: (page: number) => void;
   onOpenTool?: (toolId: string, files?: File[]) => void;
+  onNavigateToTool?: (toolId: "pdf-sign" | "pdf-compress" | "pdf-organize") => void;
   // Sign
   signaturePlacement: SignaturePlacement;
   setSignaturePlacement: (v: SignaturePlacement) => void;
@@ -127,7 +130,7 @@ export function renderSecurityFormPanel(p: SecurityFormPanelProps): React.ReactN
         flatten={p.formFlatten}
         onFlattenChange={p.setFormFlatten}
         onGoToSign={() => {
-          window.location.hash = "#/assinar-pdf";
+          p.onNavigateToTool?.("pdf-sign");
         }}
       />
     );
@@ -147,11 +150,12 @@ export function renderSecurityFormPanel(p: SecurityFormPanelProps): React.ReactN
         isCheckingStatus={p.isCheckingProtection}
         passwordValue={p.unlockPassword}
         onPasswordChange={p.setUnlockPassword}
+        errorMessage={p.status === "error" ? (p.errorMessage ?? undefined) : undefined}
         onGoToCompress={() => {
-          window.location.hash = "#/comprimir-pdf";
+          p.onNavigateToTool?.("pdf-compress");
         }}
         onGoToOrganize={() => {
-          window.location.hash = "#/organizar-pdf";
+          p.onNavigateToTool?.("pdf-organize");
         }}
       />
     );

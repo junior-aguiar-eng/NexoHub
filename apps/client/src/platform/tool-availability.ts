@@ -32,14 +32,35 @@ export const browserSupportedToolIds: ReadonlySet<string> = universalBrowserTool
 export const tauriSupportedToolIds: ReadonlySet<string> = activeToolIds;
 
 /**
- * Ferramentas suportadas via adapter HTTP Document Core (Web Híbrida).
- * Exclui ferramentas exclusivas de Superpoder Desktop quando não há rota equivalente em nuvem.
+ * Constrói o conjunto de ferramentas suportadas via adapter HTTP Document Core (Web Híbrida).
+ * Exclui ferramentas exclusivas de Superpoder Desktop sempre, e ferramentas de Nuvem Opcional
+ * ("hybrid-cloud") quando `cloudEnabled` é falso (padrão ADR-020).
  */
-export const httpSupportedToolIds: ReadonlySet<string> = new Set(
-  quickManifests
-    .filter((manifest) => manifest.availability !== "desktop-superpower")
-    .map((manifest) => manifest.id),
-);
+export function buildHttpSupportedToolIds(options?: {
+  cloudEnabled?: boolean;
+}): ReadonlySet<string> {
+  const cloudEnabled = Boolean(options?.cloudEnabled);
+  return new Set(
+    quickManifests
+      .filter((manifest) => {
+        if (manifest.availability === "desktop-superpower") {
+          return false;
+        }
+        if (manifest.availability === "hybrid-cloud" && !cloudEnabled) {
+          return false;
+        }
+        return true;
+      })
+      .map((manifest) => manifest.id),
+  );
+}
+
+/**
+ * Ferramentas suportadas via adapter HTTP Document Core com `cloudEnabled: false` por padrão.
+ */
+export const httpSupportedToolIds: ReadonlySet<string> = buildHttpSupportedToolIds({
+  cloudEnabled: false,
+});
 
 export const OFFICE_TOOL_IDS: ReadonlySet<string> = new Set([
   "word-to-pdf",

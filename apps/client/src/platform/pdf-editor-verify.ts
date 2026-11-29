@@ -1,6 +1,7 @@
 import * as pdfjs from "pdfjs-dist/legacy/build/pdf.mjs";
 import parserUrl from "pdfjs-dist/legacy/build/pdf.worker.min.mjs?url";
 import type { EditorBox, EditorPage, EditorSnapshot } from "./pdf-editor-types";
+import { getPdfjsStandardFontDataUrl } from "./pdfjs-fonts";
 
 const normalized = (text: string) => text.normalize("NFC").replace(/\s+/gu, " ").trim();
 /** Valida o texto serializado na região editada usando um leitor independente do motor de gravação. */
@@ -17,6 +18,7 @@ export async function verifyEditorText(
       data: bytes.slice(),
       disableFontFace: true,
       useSystemFonts: false,
+      standardFontDataUrl: getPdfjsStandardFontDataUrl(),
       stopAtErrors: true,
     });
     const pdf = await task.promise;

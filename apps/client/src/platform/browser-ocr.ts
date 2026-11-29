@@ -2,10 +2,11 @@ import type { OcrLineResult } from "@nexohub/contracts";
 import * as pdfjsLib from "pdfjs-dist";
 import pdfjsWorker from "pdfjs-dist/build/pdf.worker.min.mjs?url";
 import type { Page as TesseractPage } from "tesseract.js";
-import { withAppBase } from "./app-paths";
+import { translate } from "@/i18n";
 import { MAX_IMAGE_BYTES, validateImage } from "./image-engine";
 import { createOcrRecognitionSession, type OcrRecognitionSession } from "./ocr-recognition-session";
 import { generateSearchablePdf, type OcrPageData } from "./pdf-engine";
+import { getPdfjsStandardFontDataUrl } from "./pdfjs-fonts";
 
 const MAX_OCR_IMAGE_PIXELS = 20_000_000;
 
@@ -231,6 +232,8 @@ export async function performBrowserOcr(
         text: line.text,
         confidence: line.confidence ?? 0,
         bounds: [x0, y0, x1, y1],
+        pageWidth: canvas.width,
+        pageHeight: canvas.height,
       });
     }
     pageReports.push({
@@ -245,7 +248,7 @@ export async function performBrowserOcr(
       loading = pdfjsLib.getDocument({
         data: rawBytes.slice(),
         useSystemFonts: true,
-        standardFontDataUrl: new URL(withAppBase("standard_fonts/"), window.location.origin).href,
+        standardFontDataUrl: getPdfjsStandardFontDataUrl(),
       });
       const pdf = await abortable(loading.promise, signal);
       total = pdf.numPages;
@@ -321,7 +324,12 @@ export async function performBrowserOcr(
     return {
       text:
         total > 1
-          ? texts.map((text, index) => `--- Página ${index + 1} ---\n${text}`).join("\n\n")
+          ? texts
+              .map(
+                (text, index) =>
+                  `${translate("workspace.ocr.pageSeparator").replace("{page}", String(index + 1))}\n${text}`,
+              )
+              .join("\n\n")
           : texts[0],
       pages: total,
       lines,

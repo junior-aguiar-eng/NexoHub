@@ -278,6 +278,33 @@ function pdfBlob(bytes: Uint8Array): Blob {
   return new Blob([bytes as unknown as BlobPart], { type: "application/pdf" });
 }
 
+function isNativeEngineUnavailableError(error: unknown): boolean {
+  if (
+    error instanceof Error &&
+    (error.message === "CAPABILITY_NOT_FOUND" ||
+      error.message === "DOCUMENT_CORE_UNAVAILABLE" ||
+      error.message === "REVIEW_UNAVAILABLE")
+  ) {
+    return true;
+  }
+  if (typeof error === "object" && error !== null && "code" in error) {
+    return (
+      error.code === "RESOURCE_NOT_FOUND" ||
+      error.code === "REVIEW_UNAVAILABLE" ||
+      error.code === "CAPABILITY_NOT_FOUND" ||
+      error.code === "TOOL_UNAVAILABLE"
+    );
+  }
+  return false;
+}
+
+function translationLanguageMatches(supported: readonly string[], requested: string): boolean {
+  if (supported.includes("*") || supported.includes(requested)) return true;
+  if (requested === "pt" && supported.includes("pt-BR")) return true;
+  if (requested === "pt-BR" && supported.includes("pt")) return true;
+  return false;
+}
+
 async function executePdfWithCore(
   documentCore: DocumentCorePort,
   toolId: "pdf-compress" | "pdf-organize",
@@ -403,6 +430,8 @@ async function executeTool(
   const first = input.files[0];
   const isDoclessTool =
     request.toolId === "text-compare" ||
+    request.toolId === "text-review" ||
+    request.toolId === "text-translate" ||
     request.toolId === "html-to-pdf" ||
     request.toolId === "scan-to-pdf";
   if (!first && !isDoclessTool && !input.htmlContent && !input.scannedPages?.length) {
@@ -606,7 +635,9 @@ async function executeTool(
           const index = Number(position[1]) - 1;
           throw new ToolRunError(
             "INVALID_INPUT",
-            `O arquivo ${index + 1} (${input.files[index]?.name ?? "sem nome"}) não é um PDF válido.`,
+            translate("platform.runner.invalidPdfAtPosition")
+              .replace("{position}", String(index + 1))
+              .replace("{name}", input.files[index]?.name ?? translate("common.unnamedFile")),
           );
         }
         throw error;
@@ -632,7 +663,10 @@ async function executeTool(
       const bytes = new Uint8Array(await first.arrayBuffer());
       if (input.splitMode === "pages") {
         if (input.selectedPages.length === 0) {
-          throw new ToolRunError("INVALID_INPUT", "Selecione ao menos uma página.");
+          throw new ToolRunError(
+            "INVALID_INPUT",
+            translate("platform.runner.selectAtLeastOnePage"),
+          );
         }
         const selected = await extractPdfSelectedPages(bytes, [...input.selectedPages]);
         return {
@@ -642,7 +676,10 @@ async function executeTool(
         };
       }
       if (input.splitIntervals.length === 0) {
-        throw new ToolRunError("INVALID_INPUT", "Selecione ao menos um intervalo de páginas.");
+        throw new ToolRunError(
+          "INVALID_INPUT",
+          translate("platform.runner.selectAtLeastOneInterval"),
+        );
       }
       if (input.mergeIntervals) {
         const selectedPages = input.splitIntervals.flatMap(({ start, end }) =>
@@ -739,7 +776,10 @@ async function executeTool(
       const right =
         input.secondText || (input.files[1] ? await readDocumentText(input.files[1]) : "");
       if (!left || !right) {
-        throw new ToolRunError("INVALID_INPUT", "Informe os dois textos para comparar.");
+        throw new ToolRunError(
+          "INVALID_INPUT",
+          translate("workspace.compare.errorBothTextsRequired"),
+        );
       }
       const diff = diffText(left, right);
       const lines = diff.lines
@@ -748,7 +788,36 @@ async function executeTool(
             `${line.type === "added" ? "+" : line.type === "removed" ? "-" : " "} ${line.content}`,
         )
         .join("\n");
-      const report = `RELATÓRIO DE COMPARAÇÃO DE TEXTO\n================================\nSimilaridade: ${diff.stats.similarityScore}%\nLinhas adicionadas: +${diff.stats.additions}\nLinhas removidas: -${diff.stats.deletions}\nLinhas inalteradas: ${diff.stats.unchanged}\nPalavras adicionadas: +${diff.stats.wordsAdded}\nPalavras removidas: -${diff.stats.wordsDeleted}\n\n${lines}`;
+      const report = [
+        translate("workspace.compare.reportTitle"),
+        "================================",
+        translate("workspace.compare.reportSimilarity").replace(
+          "{score}",
+          String(diff.stats.similarityScore),
+        ),
+        translate("workspace.compare.reportLinesAdded").replace(
+          "{count}",
+          String(diff.stats.additions),
+        ),
+        translate("workspace.compare.reportLinesRemoved").replace(
+          "{count}",
+          String(diff.stats.deletions),
+        ),
+        translate("workspace.compare.reportLinesUnchanged").replace(
+          "{count}",
+          String(diff.stats.unchanged),
+        ),
+        translate("workspace.compare.reportWordsAdded").replace(
+          "{count}",
+          String(diff.stats.wordsAdded),
+        ),
+        translate("workspace.compare.reportWordsRemoved").replace(
+          "{count}",
+          String(diff.stats.wordsDeleted),
+        ),
+        "",
+        lines,
+      ].join("\n");
       return {
         blob: new Blob([report], { type: "text/plain;charset=utf-8" }),
         fileName: `${baseName}_comparacao.diff.txt`,
@@ -756,16 +825,34 @@ async function executeTool(
       };
     }
     case "pdf-ocr": {
-      if (!first) throw new ToolRunError("INVALID_INPUT", "Selecione um arquivo PDF ou imagem.");
+      if (!first) {
+        throw new ToolRunError("INVALID_INPUT", translate("workspace.ocr.selectPdfOrImage"));
+      }
 
       let recognizedText = "";
       let searchablePdfBytes: Uint8Array | undefined;
       let ocrPageReports: readonly OcrPageReport[] = [];
+      const wantsSearchablePdf = input.ocrOutputMode === "searchable-pdf";
 
-      if (documentCore.ocrEngine !== "browser" && documentCore.invoke) {
+      if (documentCore.ocrEngine !== "browser" && documentCore.invoke && !wantsSearchablePdf) {
         try {
           const project = await documentCore.invoke("pick_project_folder", {});
           if (!project) throw new Error("PROJECT_NOT_SELECTED");
+          try {
+            await documentCore.invoke("open_project", { projectPath: project.path });
+          } catch (openError) {
+            if (
+              typeof openError === "object" &&
+              openError !== null &&
+              "code" in openError &&
+              openError.code === "PROJECT_NOT_FOUND"
+            ) {
+              await documentCore.invoke("create_project", {
+                projectPath: project.path,
+                name: "NexoHub",
+              });
+            }
+          }
           const imported = await documentCore.invoke("import_document_bytes", {
             projectPath: project.path,
             title: first.name,
@@ -777,7 +864,7 @@ async function executeTool(
             documentId: imported.document.id,
             artifactId: imported.artifact.id,
           });
-          recognizedText = ocrRes.lines.map((l) => l.text).join("\n");
+          recognizedText = ocrRes.lines.map((l) => l.text).join("\n") || ocrRes.text || "";
         } catch {
           // Fallback para o motor WebAssembly
         }
@@ -839,19 +926,23 @@ async function executeTool(
     }
     case "text-review": {
       const rawText = input.firstText || (first ? await readDocumentText(first) : "");
-      if (!rawText) throw new ToolRunError("INVALID_INPUT", "Informe o texto a ser revisado.");
+      if (!rawText) {
+        throw new ToolRunError("INVALID_INPUT", translate("workspace.review.textRequired"));
+      }
       if (documentCore.invoke) {
         try {
           const res = await documentCore.invoke("review_text", {
             text: rawText,
           });
           const findings = res.matches
-            .map(
-              (m) =>
-                `• "${m.replacements[0]?.value || ""}" (Sugestões: ${m.replacements.map((r) => r.value).join(", ")}) - ${m.message}`,
+            .map((m) =>
+              translate("workspace.review.reportSuggestionItem")
+                .replace("{value}", m.replacements[0]?.value || "")
+                .replace("{suggestions}", m.replacements.map((r) => r.value).join(", "))
+                .replace("{message}", m.message),
             )
             .join("\n");
-          const report = `RELATÓRIO DE REVISÃO\n====================\nTotal de observações: ${res.matches.length}\n\n${findings || "Nenhum erro identificado."}`;
+          const report = `${translate("workspace.review.reportTitle")}\n====================\n${translate("workspace.review.reportTotal").replace("{count}", String(res.matches.length))}\n\n${findings || translate("workspace.review.reportNoErrors")}`;
           const reviewFindings = mergeReviewFindings(
             res.matches.map((match, index): ReviewFinding => {
               // Inserções usam um intervalo adjacente para preservar o contrato do domínio.
@@ -906,7 +997,7 @@ async function executeTool(
               "code" in error &&
               (error.code === "RESOURCE_NOT_FOUND" || error.code === "TOOL_UNAVAILABLE"));
           if (!isUnavailable) {
-            throw error;
+            throw new ToolRunError("EXECUTION_FAILED", translate("dedicated.errorProcessing"));
           }
         }
       }
@@ -927,7 +1018,7 @@ async function executeTool(
       const lines = findings
         .map((f) => `• "${f.original}" → "${f.replacement}" (${f.message})`)
         .join("\n");
-      const report = `RELATÓRIO DE REVISÃO\n====================\nTotal de observações: ${findings.length}\n\n${lines || "Nenhum desvio identificado. O texto está em conformidade."}`;
+      const report = `${translate("workspace.review.reportTitle")}\n====================\n${translate("workspace.review.reportTotal").replace("{count}", String(findings.length))}\n\n${lines || translate("workspace.review.reportNoDeviations")}`;
 
       return {
         blob: new Blob([report], { type: "text/plain;charset=utf-8" }),
@@ -939,34 +1030,55 @@ async function executeTool(
     }
     case "text-translate": {
       const rawText = input.firstText || (first ? await readDocumentText(first) : "");
-      if (!rawText) throw new ToolRunError("INVALID_INPUT", "Informe o texto para tradução.");
+      if (!rawText) {
+        throw new ToolRunError("INVALID_INPUT", translate("workspace.translate.textRequired"));
+      }
 
       const sourceLang = input.translationSourceLang || "en";
       const targetLang = input.translationTargetLang || "pt";
 
       if (documentCore.invoke && documentCore.translationEngine !== "browser") {
         try {
-          const res = await documentCore.invoke("translate_text", {
-            text: rawText,
-            sourceLanguage: sourceLang,
-            targetLanguage: targetLang,
-          });
-          return {
-            blob: new Blob([res.text], { type: "text/plain;charset=utf-8" }),
-            fileName: `${baseName}_${sourceLang}_para_${targetLang}.txt`,
-            categoryKey: "recent.type.document",
-            extractedText: res.text,
-          };
+          let modelId: string | undefined;
+          let nativePairSupported = true;
+          try {
+            const listed = await documentCore.invoke("list_translation_models", {});
+            if (listed && Array.isArray(listed.models)) {
+              const matchingModel = listed.models.find(
+                (model) =>
+                  model.isReady &&
+                  translationLanguageMatches(model.sourceLanguages, sourceLang) &&
+                  translationLanguageMatches(model.targetLanguages, targetLang),
+              );
+              if (matchingModel) {
+                modelId = matchingModel.modelId;
+              } else {
+                nativePairSupported = false;
+              }
+            }
+          } catch (listError) {
+            if (!isNativeEngineUnavailableError(listError)) {
+              throw listError;
+            }
+            nativePairSupported = false;
+          }
+
+          if (nativePairSupported) {
+            const res = await documentCore.invoke("translate_text", {
+              text: rawText,
+              sourceLanguage: sourceLang,
+              targetLanguage: targetLang,
+              ...(modelId ? { modelId } : {}),
+            });
+            return {
+              blob: new Blob([res.text], { type: "text/plain;charset=utf-8" }),
+              fileName: `${baseName}_${sourceLang}_para_${targetLang}.txt`,
+              categoryKey: "recent.type.document",
+              extractedText: res.text,
+            };
+          }
         } catch (error) {
-          const isUnavailable =
-            (error instanceof Error &&
-              (error.message === "CAPABILITY_NOT_FOUND" ||
-                error.message === "DOCUMENT_CORE_UNAVAILABLE")) ||
-            (typeof error === "object" &&
-              error !== null &&
-              "code" in error &&
-              (error.code === "RESOURCE_NOT_FOUND" || error.code === "REVIEW_UNAVAILABLE"));
-          if (!isUnavailable) {
+          if (!isNativeEngineUnavailableError(error)) {
             throw error;
           }
         }
@@ -995,7 +1107,7 @@ async function executeTool(
       };
     }
     case "pdf-extract-images": {
-      if (!first) throw new ToolRunError("INVALID_INPUT", "Selecione um arquivo PDF.");
+      if (!first) throw new ToolRunError("INVALID_INPUT", translate("platform.runner.selectPdf"));
       if (input.selectedImageIds?.length === 0) {
         throw new ToolRunError("INVALID_INPUT", translate("toolQuality.selectImages"));
       }
@@ -1049,7 +1161,7 @@ async function executeTool(
     }
     case "images-to-pdf": {
       if (!input.files || input.files.length === 0) {
-        throw new ToolRunError("INVALID_INPUT", "Selecione ao menos uma imagem para converter.");
+        throw new ToolRunError("INVALID_INPUT", translate("platform.runner.selectAtLeastOneImage"));
       }
       const imageItems = await Promise.all(
         input.files.map(async (file) => ({
@@ -1069,7 +1181,7 @@ async function executeTool(
       };
     }
     case "pdf-to-jpg": {
-      if (!first) throw new ToolRunError("INVALID_INPUT", "Selecione um arquivo PDF.");
+      if (!first) throw new ToolRunError("INVALID_INPUT", translate("platform.runner.selectPdf"));
       const pdfBytes = new Uint8Array(await first.arrayBuffer());
       const dpi = input.pdfToJpgDpi ?? 150;
       const jpgImages = await convertPdfPagesToJpgImages(pdfBytes, {
@@ -1081,7 +1193,7 @@ async function executeTool(
             : undefined,
       });
       if (jpgImages.length === 0) {
-        throw new ToolRunError("INVALID_INPUT", "Nenhuma página encontrada para converter.");
+        throw new ToolRunError("INVALID_INPUT", translate("platform.runner.noPagesToConvert"));
       }
       if (jpgImages.length === 1) {
         const single = jpgImages[0];
@@ -1103,7 +1215,7 @@ async function executeTool(
       };
     }
     case "pdf-watermark": {
-      if (!first) throw new ToolRunError("INVALID_INPUT", "Selecione um arquivo PDF.");
+      if (!first) throw new ToolRunError("INVALID_INPUT", translate("platform.runner.selectPdf"));
       const pdfBytes = new Uint8Array(await first.arrayBuffer());
       const stampedBytes = await addWatermarkToPdfDocument(pdfBytes, {
         text: input.watermarkText,
@@ -1118,7 +1230,7 @@ async function executeTool(
       };
     }
     case "pdf-page-numbers": {
-      if (!first) throw new ToolRunError("INVALID_INPUT", "Selecione um arquivo PDF.");
+      if (!first) throw new ToolRunError("INVALID_INPUT", translate("platform.runner.selectPdf"));
       const pdfBytes = new Uint8Array(await first.arrayBuffer());
       const numberedBytes = await addPageNumbersToPdfDocument(pdfBytes, {
         position: input.pageNumbersPosition,
@@ -1133,7 +1245,7 @@ async function executeTool(
       };
     }
     case "pdf-to-markdown": {
-      if (!first) throw new ToolRunError("INVALID_INPUT", "Selecione um arquivo PDF.");
+      if (!first) throw new ToolRunError("INVALID_INPUT", translate("platform.runner.selectPdf"));
       const pdfBytes = new Uint8Array(await first.arrayBuffer());
       const conversion = await convertPdfToMarkdown(pdfBytes, {
         readingOrder: input.markdownReadingOrder,
@@ -1151,7 +1263,7 @@ async function executeTool(
       };
     }
     case "pdf-crop": {
-      if (!first) throw new ToolRunError("INVALID_INPUT", "Selecione um arquivo PDF.");
+      if (!first) throw new ToolRunError("INVALID_INPUT", translate("platform.runner.selectPdf"));
       const pdfBytes = new Uint8Array(await first.arrayBuffer());
       const margins = input.cropMargins ?? { top: 0, bottom: 0, left: 0, right: 0 };
       const croppedBytes = await cropPdfDocument(pdfBytes, {
@@ -1166,7 +1278,7 @@ async function executeTool(
       };
     }
     case "pdf-sign": {
-      if (!first) throw new ToolRunError("INVALID_INPUT", "Selecione um arquivo PDF.");
+      if (!first) throw new ToolRunError("INVALID_INPUT", translate("platform.runner.selectPdf"));
       const pdfBytes = new Uint8Array(await first.arrayBuffer());
       const placement = input.signaturePlacement ?? {
         page: "last",
@@ -1189,7 +1301,7 @@ async function executeTool(
       };
     }
     case "pdf-form-fill": {
-      if (!first) throw new ToolRunError("INVALID_INPUT", "Selecione um arquivo PDF.");
+      if (!first) throw new ToolRunError("INVALID_INPUT", translate("platform.runner.selectPdf"));
       const options = { values: input.formValues ?? {}, flatten: input.formFlatten ?? false };
       if (input.formRevision && !matchesPdfFormRevision(input.formRevision, first, options)) {
         throw new Error("PDF_FORM_REVISAO_INVALIDA");
@@ -1204,7 +1316,7 @@ async function executeTool(
       };
     }
     case "pdf-unlock": {
-      if (!first) throw new ToolRunError("INVALID_INPUT", "Selecione um arquivo PDF.");
+      if (!first) throw new ToolRunError("INVALID_INPUT", translate("platform.runner.selectPdf"));
       const pdfBytes = new Uint8Array(await first.arrayBuffer());
       const unlockedBytes = await unlockPdfDocument(pdfBytes, {
         password: input.unlockPassword,
@@ -1216,7 +1328,7 @@ async function executeTool(
       };
     }
     case "pdf-protect": {
-      if (!first) throw new ToolRunError("INVALID_INPUT", "Selecione um arquivo PDF.");
+      if (!first) throw new ToolRunError("INVALID_INPUT", translate("platform.runner.selectPdf"));
       const pdfBytes = new Uint8Array(await first.arrayBuffer());
       const protectedBytes = await protectPdfDocument(pdfBytes, {
         password: input.protectPassword,
@@ -1235,7 +1347,7 @@ async function executeTool(
       };
     }
     case "pdf-redact": {
-      if (!first) throw new ToolRunError("INVALID_INPUT", "Selecione um arquivo PDF.");
+      if (!first) throw new ToolRunError("INVALID_INPUT", translate("platform.runner.selectPdf"));
       const pdfBytes = new Uint8Array(await first.arrayBuffer());
       const options = { redactions: input.redactionAreas ?? [] };
       const redactedBytes = input.redactionPreserve
@@ -1248,7 +1360,7 @@ async function executeTool(
       };
     }
     case "pdf-to-excel": {
-      if (!first) throw new ToolRunError("INVALID_INPUT", "Selecione um arquivo PDF.");
+      if (!first) throw new ToolRunError("INVALID_INPUT", translate("platform.runner.selectPdf"));
       const pdfBytes = new Uint8Array(await first.arrayBuffer());
       const format = input.excelOutputFormat ?? "xlsx";
       const result = await convertPdfToExcelDocument(pdfBytes, {
@@ -1269,7 +1381,7 @@ async function executeTool(
       };
     }
     case "pdf-remove-pages": {
-      if (!first) throw new ToolRunError("INVALID_INPUT", "Selecione um arquivo PDF.");
+      if (!first) throw new ToolRunError("INVALID_INPUT", translate("platform.runner.selectPdf"));
       const pdfBytes = new Uint8Array(await first.arrayBuffer());
       const pagesToRemove = input.pagesToRemove ?? [];
       if (pagesToRemove.length === 0) {
@@ -1291,7 +1403,7 @@ async function executeTool(
       };
     }
     case "pdf-extract-pages": {
-      if (!first) throw new ToolRunError("INVALID_INPUT", "Selecione um arquivo PDF.");
+      if (!first) throw new ToolRunError("INVALID_INPUT", translate("platform.runner.selectPdf"));
       const pdfBytes = new Uint8Array(await first.arrayBuffer());
       const pagesToExtract = input.pagesToExtract ?? [];
       if (pagesToExtract.length === 0) {
@@ -1332,9 +1444,9 @@ async function executeTool(
       });
       const resolvedName = first
         ? baseName
-        : result.title && result.title !== "Documento"
+        : result.title && result.title !== translate("common.defaultDocumentTitle")
           ? result.title.replace(/\s+/g, "_")
-          : "documento";
+          : translate("common.defaultDocumentName");
       return {
         blob: pdfBlob(result.bytes),
         fileName: `${resolvedName}.pdf`,
@@ -1690,6 +1802,8 @@ export async function runLauncherTool(
         "pdf-split",
         "pdf-rotate",
         "text-compare",
+        "text-review",
+        "text-translate",
         "images-to-pdf",
         "pdf-to-jpg",
         "pdf-watermark",
@@ -1714,7 +1828,13 @@ export async function runLauncherTool(
             { type: "text/plain" },
           ),
         ]
-      : input.files;
+      : (toolId === "text-review" || toolId === "text-translate") && input.files.length === 0
+        ? [
+            new File([input.firstText], "documento_digitado.txt", {
+              type: "text/plain;charset=utf-8",
+            }),
+          ]
+        : input.files;
   const parameters: Readonly<Record<string, unknown>> = {
     outputFileName: output.fileName,
     ...(toolId === "pdf-split"
@@ -1756,6 +1876,12 @@ export async function runLauncherTool(
           ocrOutputMode: input.ocrOutputMode,
         }
       : {}),
+    ...(toolId === "text-translate"
+      ? {
+          sourceLanguage: input.translationSourceLang,
+          targetLanguage: input.translationTargetLang,
+        }
+      : {}),
   };
   const blob = await documentCore.persistLauncherResult({
     toolId: toolId as
@@ -1763,6 +1889,8 @@ export async function runLauncherTool(
       | "pdf-split"
       | "pdf-rotate"
       | "text-compare"
+      | "text-review"
+      | "text-translate"
       | "images-to-pdf"
       | "pdf-to-jpg"
       | "pdf-watermark"

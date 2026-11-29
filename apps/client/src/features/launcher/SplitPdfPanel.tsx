@@ -1,5 +1,5 @@
 import { Check, Plus, Trash2 } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { translate } from "@/i18n";
 import { LazyPageThumbnail } from "./LazyPageThumbnail";
 
@@ -76,14 +76,57 @@ export function SplitPdfPanel({
     onIntervalsChange(intervals.filter((i) => i.id !== id));
   }
 
+  function resolveIntervalThumb(page: number): string | undefined {
+    const pageThumb = pageThumbnails[page - 1];
+    if (pageThumb) return pageThumb;
+    if (page === 1 && firstPageThumb) return firstPageThumb;
+    if (page === totalPages && lastPageThumb) return lastPageThumb;
+    return undefined;
+  }
+
+  useEffect(() => {
+    if (splitMode !== "interval" || !onPreviewPageChange) return;
+    const requested = new Set<number>();
+    for (const interval of intervals) {
+      for (const page of [interval.start, interval.end]) {
+        if (page < 1 || page > totalPages || requested.has(page)) continue;
+        const hasThumb = Boolean(
+          pageThumbnails[page - 1] ||
+            (page === 1 && firstPageThumb) ||
+            (page === totalPages && lastPageThumb),
+        );
+        if (!hasThumb) {
+          requested.add(page);
+          onPreviewPageChange(page);
+        }
+      }
+    }
+  }, [
+    splitMode,
+    intervals,
+    totalPages,
+    pageThumbnails,
+    firstPageThumb,
+    lastPageThumb,
+    onPreviewPageChange,
+  ]);
+
   function handleUpdateInterval(id: string, field: "start" | "end", value: number) {
     const clamped = Math.max(1, Math.min(value, totalPages));
     onIntervalsChange(
       intervals.map((item) => {
         if (item.id !== id) return item;
+        if (field === "start") {
+          return {
+            ...item,
+            start: clamped,
+            end: Math.max(clamped, item.end),
+          };
+        }
         return {
           ...item,
-          [field]: clamped,
+          start: Math.min(clamped, item.start),
+          end: clamped,
         };
       }),
     );
@@ -95,67 +138,87 @@ export function SplitPdfPanel({
       <div className="ilovepdf-split-preview-area" data-workspace-part="document">
         {splitMode === "interval" ? (
           <div className="ilovepdf-interval-cards-flow">
-            {intervals.map((interval, idx) => (
-              <div key={interval.id} className="ilovepdf-interval-card">
-                <div className="ilovepdf-interval-card-header">
-                  <span className="ilovepdf-interval-card-title">
-                    {translate("workspace.split.interval")} {idx + 1}
-                  </span>
-                  {intervals.length > 1 && (
-                    <button
-                      type="button"
-                      className="ilovepdf-interval-card-delete"
-                      onClick={() => handleRemoveInterval(interval.id)}
-                      title={translate("workspace.split.removeInterval")}
-                    >
-                      <Trash2 size={14} />
-                    </button>
-                  )}
-                </div>
-
-                <div className="ilovepdf-interval-card-body">
-                  {/* Página Inicial */}
-                  <div className="ilovepdf-page-thumb-box">
-                    {firstPageThumb ? (
-                      <img
-                        src={firstPageThumb}
-                        alt={`Página ${interval.start}`}
-                        className="ilovepdf-page-thumb-img"
-                      />
-                    ) : (
-                      <div className="ilovepdf-page-thumb-fallback">Pág. {interval.start}</div>
+            {intervals.map((interval, idx) => {
+              const startThumb = resolveIntervalThumb(interval.start);
+              const endThumb = resolveIntervalThumb(interval.end);
+              return (
+                <div key={interval.id} className="ilovepdf-interval-card">
+                  <div className="ilovepdf-interval-card-header">
+                    <span className="ilovepdf-interval-card-title">
+                      {translate("workspace.split.interval")} {idx + 1}
+                    </span>
+                    {intervals.length > 1 && (
+                      <button
+                        type="button"
+                        className="ilovepdf-interval-card-delete"
+                        onClick={() => handleRemoveInterval(interval.id)}
+                        title={translate("workspace.split.removeInterval")}
+                      >
+                        <Trash2 size={14} />
+                      </button>
                     )}
-                    <span className="ilovepdf-page-number-tag">{interval.start}</span>
                   </div>
 
-                  {interval.start !== interval.end && (
-                    <>
-                      <div className="ilovepdf-interval-dots">...</div>
+                  <div className="ilovepdf-interval-card-body">
+                    {/* Página Inicial */}
+                    <div className="ilovepdf-page-thumb-box">
+                      {startThumb ? (
+                        <img
+                          src={startThumb}
+                          alt={translate("common.pagePreview").replace(
+                            "{page}",
+                            String(interval.start),
+                          )}
+                          className="ilovepdf-page-thumb-img"
+                        />
+                      ) : (
+                        <div className="ilovepdf-page-thumb-fallback">
+                          {translate("common.pageShort").replace("{page}", String(interval.start))}
+                        </div>
+                      )}
+                      <span className="ilovepdf-page-number-tag">{interval.start}</span>
+                    </div>
 
-                      {/* Página Final */}
-                      <div className="ilovepdf-page-thumb-box">
-                        {lastPageThumb ? (
-                          <img
-                            src={lastPageThumb}
-                            alt={`Página ${interval.end}`}
-                            className="ilovepdf-page-thumb-img"
-                          />
-                        ) : (
-                          <div className="ilovepdf-page-thumb-fallback">Pág. {interval.end}</div>
-                        )}
-                        <span className="ilovepdf-page-number-tag">{interval.end}</span>
-                      </div>
-                    </>
-                  )}
+                    {interval.start !== interval.end && (
+                      <>
+                        <div className="ilovepdf-interval-dots">...</div>
+
+                        {/* Página Final */}
+                        <div className="ilovepdf-page-thumb-box">
+                          {endThumb ? (
+                            <img
+                              src={endThumb}
+                              alt={translate("common.pagePreview").replace(
+                                "{page}",
+                                String(interval.end),
+                              )}
+                              className="ilovepdf-page-thumb-img"
+                            />
+                          ) : (
+                            <div className="ilovepdf-page-thumb-fallback">
+                              {translate("common.pageShort").replace(
+                                "{page}",
+                                String(interval.end),
+                              )}
+                            </div>
+                          )}
+                          <span className="ilovepdf-page-number-tag">{interval.end}</span>
+                        </div>
+                      </>
+                    )}
+                  </div>
                 </div>
-              </div>
-            ))}
+              );
+            })}
           </div>
         ) : (
           <div className="ilovepdf-pages-extract-preview">
             <div className="ilovepdf-pages-selection-summary">
-              <strong>{selectedPageNumbers.length}</strong> de {totalPages} páginas selecionadas
-              para extração.
+              <strong>{selectedPageNumbers.length}</strong>{" "}
+              {translate("workspace.split.pagesSummaryPrefix").replace(
+                "{total}",
+                String(totalPages),
+              )}
             </div>
             <div className="ilovepdf-pages-mini-grid">
               {Array.from({ length: totalPages }, (_, i) => i + 1).map((pageNum) => {
@@ -177,7 +240,9 @@ export function SplitPdfPanel({
                     }}
                   >
                     <div className="ilovepdf-page-mini-header">
-                      <span>Pág. {pageNum}</span>
+                      <span>
+                        {translate("common.pageShort").replace("{page}", String(pageNum))}
+                      </span>
                       {isSelected && <Check size={12} />}
                     </div>
                     <div className="ilovepdf-page-mini-thumb">
@@ -185,7 +250,10 @@ export function SplitPdfPanel({
                         src={thumbSrc}
                         pageNumber={pageNum}
                         onRequest={onPreviewPageChange}
-                        alt={`Miniatura página ${pageNum}`}
+                        alt={translate("common.pageGridThumbnailAlt").replace(
+                          "{page}",
+                          String(pageNum),
+                        )}
                         className="ilovepdf-page-mini-img"
                       />
                     </div>
@@ -219,7 +287,9 @@ export function SplitPdfPanel({
 
         {splitMode === "interval" && (
           <div className="ilovepdf-split-interval-controls">
-            <span className="ilovepdf-control-label">Modo de intervalo:</span>
+            <span className="ilovepdf-control-label">
+              {translate("workspace.split.intervalModeLabel")}
+            </span>
             <div className="ilovepdf-btn-toggle-group">
               <button
                 type="button"
@@ -311,7 +381,7 @@ export function SplitPdfPanel({
             ) : (
               <div className="ilovepdf-fixed-split-box">
                 <label htmlFor="ilovepdf-fixed-split-input" className="ilovepdf-control-label">
-                  Dividir a cada:
+                  {translate("workspace.split.splitEveryLabel")}
                 </label>
                 <div className="ilovepdf-fixed-split-input-wrapper">
                   <input
@@ -324,7 +394,7 @@ export function SplitPdfPanel({
                       applyFixedIntervals(parseInt(e.target.value, 10));
                     }}
                   />
-                  <span>páginas</span>
+                  <span>{translate("workspace.split.pagesUnit")}</span>
                 </div>
               </div>
             )}
@@ -333,14 +403,14 @@ export function SplitPdfPanel({
 
         {splitMode === "pages" && (
           <div className="ilovepdf-split-pages-controls">
-            <span className="ilovepdf-control-label">Extrair páginas:</span>
-            <p className="ilovepdf-control-hint">
-              Clique nas páginas que deseja extrair ou digite o intervalo abaixo:
-            </p>
+            <span className="ilovepdf-control-label">
+              {translate("workspace.split.extractPagesLabel")}
+            </span>
+            <p className="ilovepdf-control-hint">{translate("workspace.split.extractPagesHint")}</p>
             <input
               type="text"
               className="ilovepdf-pages-input-field"
-              placeholder="Ex: 1-3, 5, 8-10"
+              placeholder={translate("workspace.pageGrid.rangePlaceholder")}
               onChange={(e) => {
                 const text = e.target.value;
                 const set = new Set<number>();

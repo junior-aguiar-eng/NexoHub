@@ -98,8 +98,9 @@ export function ExtractPagesPanel({
               </p>
             )}
             <p className="text-xs text-text-tertiary">
-              {totalPages} {totalPages === 1 ? "página" : "páginas"} •{" "}
-              {(fileSizeBytes / (1024 * 1024)).toFixed(2)} MB
+              {totalPages}{" "}
+              {totalPages === 1 ? translate("common.pageSingular") : translate("common.pagePlural")}{" "}
+              • {(fileSizeBytes / (1024 * 1024)).toFixed(2)} MB
             </p>
           </div>
         </div>
@@ -145,7 +146,7 @@ export function ExtractPagesPanel({
               )}
             </div>
             <p className="text-xs text-text-tertiary mt-0.5">
-              Junta todas as páginas selecionadas em um novo arquivo PDF consolidado.
+              {translate("extractPages.modeSingleDesc")}
             </p>
           </div>
         </button>
@@ -178,7 +179,7 @@ export function ExtractPagesPanel({
               )}
             </div>
             <p className="text-xs text-text-tertiary mt-0.5">
-              Exporta cada página selecionada como um PDF individual agrupado em um arquivo ZIP.
+              {translate("extractPages.modeZipDesc")}
             </p>
           </div>
         </button>
@@ -280,7 +281,7 @@ export function ExtractPagesPanel({
                       : "bg-surface-secondary text-text-secondary"
                   }`}
                 >
-                  Pág. {pageNum}
+                  {translate("common.pageShort").replace("{page}", String(pageNum))}
                 </span>
 
                 <div
@@ -300,7 +301,7 @@ export function ExtractPagesPanel({
                   src={pageThumbnails[i]}
                   pageNumber={pageNum}
                   onRequest={onPreviewPageChange}
-                  alt={`Miniatura da página ${pageNum}`}
+                  alt={translate("common.pageThumbnailAlt").replace("{page}", String(pageNum))}
                   className="w-full h-full object-contain"
                   loading="lazy"
                 />

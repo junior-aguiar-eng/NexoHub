@@ -20,11 +20,12 @@ import {
 } from "pdf-lib";
 import * as pdfjsLib from "pdfjs-dist/legacy/build/pdf.mjs";
 import pdfjsWorker from "pdfjs-dist/legacy/build/pdf.worker.min.mjs?url";
-import { withAppBase } from "./app-paths";
+import { translate } from "@/i18n";
 import { createZipArchive } from "./browser-pdf-utils";
 import { retainPdfFormWidgets } from "./pdf-form";
 import { addOcrTextLayer } from "./pdf-ocr-text-layer";
 import { getVisiblePageGeometry } from "./pdf-page-geometry";
+import { getPdfjsStandardFontDataUrl } from "./pdfjs-fonts";
 
 const isTestEnv =
   typeof window === "undefined" ||
@@ -43,10 +44,7 @@ if (typeof window !== "undefined" && !isTestEnv) {
   }
 }
 
-const STANDARD_FONT_DATA_URL =
-  typeof window !== "undefined" && window.location?.origin
-    ? new URL(withAppBase("standard_fonts/"), window.location.origin).href
-    : undefined;
+const STANDARD_FONT_DATA_URL = getPdfjsStandardFontDataUrl();
 
 /**
  * Renderiza miniaturas de múltiplas páginas de um PDF compartilhando a mesma instância
@@ -362,7 +360,7 @@ export async function extractPdfPagesToZipOrCombined(
  */
 export async function mergePdfDocuments(pdfByteArrays: Uint8Array[]): Promise<Uint8Array> {
   if (pdfByteArrays.length === 0) {
-    throw new Error("Nenhum arquivo PDF fornecido para junção.");
+    throw new Error(translate("platform.pdfEngine.noPdfsToMerge"));
   }
   if (pdfByteArrays.length === 1) {
     await PDFDocument.load(pdfByteArrays[0]);
@@ -1098,7 +1096,7 @@ export async function convertImagesToPdfDocument(
   options: ImageToPdfOptions = {},
 ): Promise<Uint8Array> {
   if (images.length === 0) {
-    throw new Error("Nenhuma imagem fornecida para conversão.");
+    throw new Error(translate("platform.pdfEngine.noImagesToConvert"));
   }
 
   const doc = await PDFDocument.create();
@@ -1237,7 +1235,9 @@ export async function convertPdfPagesToJpgImages(
         ? requestedPages.filter((p) => Number.isInteger(p) && p >= 1 && p <= total)
         : Array.from({ length: total }, (_, i) => i + 1);
     if (pages.length > MAX_JPG_PAGES) {
-      throw new Error(`Limite máximo de ${MAX_JPG_PAGES} páginas excedido na exportação JPEG.`);
+      throw new Error(
+        translate("platform.pdfEngine.maxJpgPages").replace("{max}", String(MAX_JPG_PAGES)),
+      );
     }
 
     return pages.map((pageNumber) => ({
@@ -1260,7 +1260,9 @@ export async function convertPdfPagesToJpgImages(
         ? requestedPages.filter((p) => Number.isInteger(p) && p >= 1 && p <= total)
         : Array.from({ length: total }, (_, i) => i + 1);
     if (pageNumbers.length > MAX_JPG_PAGES) {
-      throw new Error(`Limite máximo de ${MAX_JPG_PAGES} páginas excedido na exportação JPEG.`);
+      throw new Error(
+        translate("platform.pdfEngine.maxJpgPages").replace("{max}", String(MAX_JPG_PAGES)),
+      );
     }
 
     const results: Array<{ name: string; pageNumber: number; data: Uint8Array }> = [];
@@ -1496,11 +1498,15 @@ export async function addPageNumbersToPdfDocument(
     } else if (format === "onlyX") {
       label = `${pageNum}`;
     } else if (format === "flsXofY") {
-      label = `Fls. ${pageNum} de ${total}`;
+      label = translate("workspace.pageNumbers.previewFlsXofY")
+        .replace("{page}", String(pageNum))
+        .replace("{total}", String(total));
     } else if (format === "flsX") {
-      label = `Fls. ${pageNum}`;
+      label = translate("workspace.pageNumbers.previewFlsX").replace("{page}", String(pageNum));
     } else {
-      label = `Página ${pageNum} de ${total}`;
+      label = translate("workspace.pageNumbers.previewPageXofY")
+        .replace("{page}", String(pageNum))
+        .replace("{total}", String(total));
     }
 
     const trimmedPrefix = options.customPrefix?.trim();

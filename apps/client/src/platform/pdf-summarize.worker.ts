@@ -1,6 +1,7 @@
 /// <reference lib="webworker" />
 
 import { env, pipeline, type TextGenerationPipeline } from "@huggingface/transformers";
+import { translate } from "@/i18n";
 import { createInactivityFetch } from "./inactivity-fetch";
 import {
   SUMMARIZE_LIMITS,
@@ -33,26 +34,24 @@ function classifyWorkerError(error: unknown): { code: SummarizeErrorCode; messag
   if (/TRADUCAO_DOWNLOAD_TIMEOUT|SUMMARIZE_DOWNLOAD_TIMEOUT|timeout/i.test(raw)) {
     return {
       code: "SUMMARIZE_DOWNLOAD_TIMEOUT",
-      message:
-        "O download dos pesos do modelo local expirou por inatividade na rede (60s). Tente novamente.",
+      message: translate("pdfSummarize.errorDownloadTimeout"),
     };
   }
   if (/Failed to fetch|NetworkError|ERR_INTERNET|ENOTFOUND|404|502|503|fetch/i.test(raw)) {
     return {
       code: "SUMMARIZE_NETWORK_ERROR",
-      message:
-        "Não foi possível baixar os pesos do modelo local. Verifique sua conexão na primeira execução.",
+      message: translate("pdfSummarize.errorNetwork"),
     };
   }
   if (/webgpu|onnx|wasm|memory|Out of memory|abort/i.test(raw)) {
     return {
       code: "SUMMARIZE_MODEL_UNAVAILABLE",
-      message: `Ambiente local indisponível para carregar o modelo: ${raw}`,
+      message: translate("pdfSummarize.errorEnvironmentUnavailable").replace("{detail}", raw),
     };
   }
   return {
     code: "SUMMARIZE_RUNTIME_FAILED",
-    message: raw || "Falha ao executar inferência documental local.",
+    message: raw || translate("pdfSummarize.errorInferenceFailed"),
   };
 }
 

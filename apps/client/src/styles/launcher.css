@@ -730,13 +730,6 @@ button.operational-dropzone--active {
     flex-direction: column;
     gap: var(--space-3);
   }
-  .studio-cta {
-    grid-template-columns: auto 1fr;
-  }
-  .studio-cta .button {
-    grid-column: 1 / -1;
-    width: 100%;
-  }
 }
 @media (max-width: 560px) {
   .brand__copy small,
@@ -757,12 +750,121 @@ button.operational-dropzone--active {
   .tool-grid {
     grid-template-columns: 1fr;
   }
-  .studio-cta {
-    grid-template-columns: 1fr;
-  }
-  .studio-cta__icon {
-    display: none;
-  }
+}
+
+/* ==========================================================================
+   Paleta de Comandos (CommandPalette)
+   ========================================================================== */
+.command-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: var(--z-dialog);
+  background: rgb(5 20 16 / 55%);
+  backdrop-filter: blur(7px);
+  transition: opacity var(--motion-standard);
+}
+.command-backdrop[data-ending-style],
+.command-backdrop[data-starting-style] {
+  opacity: 0;
+}
+.command-viewport {
+  position: fixed;
+  inset: 0;
+  z-index: var(--z-dialog);
+  display: grid;
+  align-items: start;
+  justify-items: center;
+  padding: min(12vh, 6rem) var(--space-4) var(--space-4);
+  overflow-y: auto;
+}
+.command-dialog {
+  width: min(42rem, 100%);
+  max-height: min(42rem, 82vh);
+  overflow: hidden;
+  background: var(--color-surface-raised);
+  border: 1px solid var(--glass-border);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-lg);
+  transition:
+    opacity var(--motion-standard),
+    transform var(--motion-standard);
+}
+.command-dialog[data-ending-style],
+.command-dialog[data-starting-style] {
+  opacity: 0;
+  transform: translateY(-8px) scale(0.98);
+}
+.command-dialog__header {
+  display: flex;
+  align-items: start;
+  justify-content: space-between;
+  gap: var(--space-4);
+  padding: var(--space-5);
+  border-bottom: 1px solid var(--color-border);
+}
+.command-dialog__header h2 {
+  margin: 0 0 var(--space-1);
+  font-size: 1.2rem;
+}
+.command-dialog__header p {
+  margin: 0;
+  color: var(--color-ink-muted);
+  font-size: 0.75rem;
+}
+.command-search {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  margin: var(--space-4);
+  padding: 0 var(--space-4);
+  color: var(--color-ink-muted);
+  background: var(--color-surface-muted);
+  border: 1px solid transparent;
+  border-radius: var(--radius-md);
+}
+.command-search:focus-within {
+  border-color: var(--color-focus);
+}
+.command-search input {
+  width: 100%;
+  min-height: 3.25rem;
+  color: var(--color-ink);
+  background: transparent;
+  border: 0;
+  outline: 0;
+}
+.command-results {
+  max-height: 28rem;
+  padding: 0 var(--space-4) var(--space-4);
+  overflow-y: auto;
+}
+.command-results section + section {
+  margin-top: var(--space-4);
+}
+.command-results h3 {
+  margin: var(--space-2) var(--space-3);
+  color: var(--color-ink-muted);
+  font-size: 0.62rem;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+}
+.command-item {
+  display: flex;
+  width: 100%;
+  min-height: 2.85rem;
+  justify-content: space-between;
+  padding: 0.65rem var(--space-3);
+  border-radius: var(--radius-sm);
+}
+.command-item--disabled {
+  align-items: center;
+  color: var(--color-ink-muted);
+  font-size: 0.84rem;
+}
+.command-empty {
+  padding: var(--space-8);
+  color: var(--color-ink-muted);
+  text-align: center;
 }
 @media (prefers-reduced-motion: reduce) {
   html {

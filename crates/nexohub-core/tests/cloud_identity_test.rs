@@ -106,3 +106,33 @@ fn loopback_accepts_only_the_bound_callback_on_a_real_socket() {
     assert_eq!(login.receive().unwrap(), "a".repeat(64));
     sender.join().unwrap();
 }
+
+#[test]
+#[cfg(windows)]
+fn session_vault_save_overwrites_atomically_without_leaving_staging_files() {
+    use nexohub_core::cloud_identity::SessionVault;
+    let folder = std::env::temp_dir().join(format!(
+        "nexohub-session-atomic-{}",
+        uuid::Uuid::new_v4().simple()
+    ));
+    let path = folder.join("session.dpapi");
+    let vault = SessionVault::new(path.clone());
+    vault
+        .save(&SessionSecrets {
+            id_token: "id-1".into(),
+            refresh_token: "refresh-1".into(),
+        })
+        .unwrap();
+    vault
+        .save(&SessionSecrets {
+            id_token: "id-2".into(),
+            refresh_token: "refresh-2".into(),
+        })
+        .unwrap();
+
+    let loaded = vault.load().unwrap().unwrap();
+    assert_eq!(loaded.id_token, "id-2");
+    assert_eq!(loaded.refresh_token, "refresh-2");
+    assert_eq!(std::fs::read_dir(&folder).unwrap().count(), 1);
+    std::fs::remove_dir_all(folder).unwrap();
+}

@@ -55,26 +55,56 @@ pub async fn cloud_identity_sign_in(
     .await
     .map_err(|_| unavailable())?
 }
+fn resolve_session_token_with<FLoad, FNeedsRefresh, FRefresh, FSave>(
+    load: FLoad,
+    needs_refresh: FNeedsRefresh,
+    refresh: FRefresh,
+    save: FSave,
+) -> Result<Option<String>, CoreError>
+where
+    FLoad: FnOnce() -> Result<Option<cloud_identity::SessionSecrets>, CoreError>,
+    FNeedsRefresh: FnOnce(&str) -> bool,
+    FRefresh: FnOnce(
+        &cloud_identity::SessionSecrets,
+    ) -> Result<cloud_identity::SessionSecrets, CoreError>,
+    FSave: FnOnce(&cloud_identity::SessionSecrets) -> Result<(), CoreError>,
+{
+    let (session, generation) = {
+        let _lock = VAULT_LOCK.lock().map_err(|_| unavailable())?;
+        let generation = GENERATION.load(Ordering::Acquire);
+        let Some(session) = load()? else {
+            return Ok(None);
+        };
+        (session, generation)
+    };
+    if !needs_refresh(&session.id_token) {
+        return Ok(Some(session.id_token));
+    }
+    let refreshed = refresh(&session)?;
+    let _lock = VAULT_LOCK.lock().map_err(|_| unavailable())?;
+    if GENERATION.load(Ordering::Acquire) != generation {
+        return Ok(None);
+    }
+    save(&refreshed)?;
+    Ok(Some(refreshed.id_token))
+}
+
 async fn load_or_refresh_token(app: tauri::AppHandle) -> Result<Option<String>, CoreError> {
     if !cloud_identity::IDENTITY_ENABLED {
         return Ok(None);
     }
     tauri::async_runtime::spawn_blocking(move || {
-        let _lock = VAULT_LOCK.lock().map_err(|_| unavailable())?;
         let path = vault(&app)?;
-        let storage = cloud_identity::SessionVault::new(path);
-        let Some(mut session) = storage.load()? else {
-            return Ok(None);
-        };
         let now = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .map_err(|_| unavailable())?
             .as_secs();
-        if cloud_identity::token_needs_refresh(&session.id_token, now) {
-            session = cloud_identity::refresh_session(&session)?;
-            storage.save(&session)?;
-        }
-        Ok(Some(session.id_token))
+        resolve_session_token_with(
+            || cloud_identity::SessionVault::new(path.clone()).load(),
+            |id_token| cloud_identity::token_needs_refresh(id_token, now),
+            cloud_identity::refresh_session,
+            |refreshed| cloud_identity::SessionVault::new(path.clone()).save(refreshed),
+        )
     })
     .await
     .map_err(|_| unavailable())?
@@ -128,4 +158,86 @@ pub async fn cloud_account_request(
     })
     .await
     .map_err(|_| unavailable())?
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use nexohub_core::cloud_identity::SessionSecrets;
+    use std::sync::{Arc, Mutex as StdMutex};
+
+    #[test]
+    fn load_or_refresh_releases_vault_lock_during_refresh_and_discards_stale_generation() {
+        let _test_guard = VAULT_LOCK.lock();
+        drop(_test_guard);
+
+        let initial_gen = GENERATION.load(Ordering::Acquire);
+        let saved: Arc<StdMutex<Vec<SessionSecrets>>> = Arc::new(StdMutex::new(Vec::new()));
+        let saved_clone = Arc::clone(&saved);
+
+        let result = resolve_session_token_with(
+            || {
+                Ok(Some(SessionSecrets {
+                    id_token: "expired".into(),
+                    refresh_token: "r1".into(),
+                }))
+            },
+            |_| true,
+            |session| {
+                // VAULT_LOCK precisa estar liberado durante a chamada de rede.
+                assert!(
+                    VAULT_LOCK.try_lock().is_ok(),
+                    "VAULT_LOCK não deve permanecer preso durante refresh_session"
+                );
+                // Simula signOut concorrente durante o refresh.
+                GENERATION.fetch_add(1, Ordering::AcqRel);
+                Ok(SessionSecrets {
+                    id_token: "new-id".into(),
+                    refresh_token: session.refresh_token.clone(),
+                })
+            },
+            |session| {
+                saved_clone.lock().unwrap().push(SessionSecrets {
+                    id_token: session.id_token.clone(),
+                    refresh_token: session.refresh_token.clone(),
+                });
+                Ok(())
+            },
+        )
+        .unwrap();
+
+        assert_eq!(result, None);
+        assert!(saved.lock().unwrap().is_empty());
+        assert!(GENERATION.load(Ordering::Acquire) > initial_gen);
+
+        // Quando a geração não muda durante o refresh, a nova sessão é persistida.
+        let saved_ok = resolve_session_token_with(
+            || {
+                Ok(Some(SessionSecrets {
+                    id_token: "expired".into(),
+                    refresh_token: "r1".into(),
+                }))
+            },
+            |_| true,
+            |_| {
+                assert!(VAULT_LOCK.try_lock().is_ok());
+                Ok(SessionSecrets {
+                    id_token: "fresh-id".into(),
+                    refresh_token: "r2".into(),
+                })
+            },
+            |session| {
+                saved_clone.lock().unwrap().push(SessionSecrets {
+                    id_token: session.id_token.clone(),
+                    refresh_token: session.refresh_token.clone(),
+                });
+                Ok(())
+            },
+        )
+        .unwrap();
+
+        assert_eq!(saved_ok.as_deref(), Some("fresh-id"));
+        assert_eq!(saved.lock().unwrap().len(), 1);
+        assert_eq!(saved.lock().unwrap()[0].id_token, "fresh-id");
+    }
 }

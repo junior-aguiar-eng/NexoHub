@@ -329,4 +329,60 @@ describe("HttpDocumentCorePort", () => {
     expect(success).toBe(true);
     expect(clickSpy).toHaveBeenCalled();
   });
+
+  it("envia bytesBase64 (sem array bytes) em executePdfTool e persistLauncherResult", async () => {
+    const invocations: Array<{ command: string; request: Record<string, unknown> }> = [];
+    const invoke = vi.fn(async (command: string, request: Record<string, unknown>) => {
+      invocations.push({ command, request });
+      if (command === "import_document_bytes") {
+        return { document: { id: "doc-b64" }, artifact: { id: "orig-b64" } };
+      }
+      if (command === "compress_pdf" || command === "record_launcher_result") {
+        return { artifact: { id: "out-b64" }, operation: { id: "op-b64" } };
+      }
+      if (command === "read_artifact_bytes") {
+        return [37, 80, 68, 70];
+      }
+      return {};
+    });
+    Object.assign(port, {
+      ensureProject: async () => ({ path: "/tmp/b64.nexohub", name: "Base64" }),
+      invoke,
+    });
+
+    const inputBytes = new Uint8Array(40 * 1024);
+    inputBytes.set([37, 80, 68, 70, 45, 49, 46, 55], 0);
+    for (let i = 8; i < inputBytes.length; i++) {
+      inputBytes[i] = i % 251;
+    }
+    const outputBytes = new Uint8Array([37, 80, 68, 70, 45, 79, 85, 84]);
+
+    await port.executePdfTool({
+      toolId: "pdf-compress",
+      file: new File([inputBytes], "grande.pdf", { type: "application/pdf" }),
+      compressionLevel: "recommended",
+    });
+
+    await port.persistLauncherResult({
+      toolId: "pdf-rotate",
+      files: [new File([inputBytes], "girar.pdf", { type: "application/pdf" })],
+      output: new Blob([outputBytes], { type: "application/pdf" }),
+      parameters: { degrees: 90 },
+    });
+
+    const importCalls = invocations.filter((c) => c.command === "import_document_bytes");
+    expect(importCalls).toHaveLength(2);
+    for (const call of importCalls) {
+      expect(call.request).not.toHaveProperty("bytes");
+      expect(typeof call.request.bytesBase64).toBe("string");
+      expect(Buffer.from(call.request.bytesBase64 as string, "base64")).toEqual(
+        Buffer.from(inputBytes),
+      );
+    }
+
+    const recordCall = invocations.find((c) => c.command === "record_launcher_result");
+    expect(recordCall).toBeDefined();
+    expect(recordCall?.request).not.toHaveProperty("bytes");
+    expect(recordCall?.request.bytesBase64).toBe(Buffer.from(outputBytes).toString("base64"));
+  });
 });

@@ -9,3 +9,34 @@ export function withoutAppBase(pathname: string, base = import.meta.env.BASE_URL
   if (pathname === prefix) return "/";
   return pathname.startsWith(`${prefix}/`) ? pathname.slice(prefix.length) : pathname;
 }
+
+export function navigateToAppPath(path: string, base = import.meta.env.BASE_URL): void {
+  if (typeof window === "undefined") return;
+  const target = withAppBase(path, base);
+  if (window.location.pathname !== target || window.location.search || window.location.hash) {
+    window.history.pushState({}, "", target);
+  }
+  window.dispatchEvent(new PopStateEvent("popstate"));
+}
+
+export function handleSpaLinkClick(
+  path: string,
+  onNavigate?: () => void,
+  base = import.meta.env.BASE_URL,
+) {
+  return (event: {
+    button: number;
+    ctrlKey: boolean;
+    metaKey: boolean;
+    shiftKey: boolean;
+    altKey: boolean;
+    preventDefault: () => void;
+  }): void => {
+    if (event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) {
+      return;
+    }
+    event.preventDefault();
+    onNavigate?.();
+    navigateToAppPath(path, base);
+  };
+}

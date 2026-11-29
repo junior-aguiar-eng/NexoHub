@@ -48,7 +48,7 @@ export function RotatePdfPanel({
               {thumbnailUrl ? (
                 <img
                   src={thumbnailUrl}
-                  alt={`Visualização de ${fileName}`}
+                  alt={translate("workspace.rotate.previewAlt").replace("{name}", fileName)}
                   className="ilovepdf-rotate-thumb-img"
                   onLoad={(event) => {
                     const image = event.currentTarget;

@@ -170,6 +170,23 @@ const TOOL_ROUTE_MAP: Record<string, string> = {
   "image-watermark": "/marca-dagua-imagem",
 };
 
+const ROOT_EXTERNAL_ROUTES = new Set(["/conta", "/cloud/login"]);
+
+function isKnownAppRoute(pathname: string, tools: readonly LauncherTool[]): boolean {
+  const normalized = pathname.replace(/\/$/, "");
+  if (
+    normalized === "" ||
+    normalized === "/pdf" ||
+    normalized === "/img" ||
+    normalized.startsWith("/img/") ||
+    ROOT_EXTERNAL_ROUTES.has(normalized)
+  ) {
+    return true;
+  }
+  const matchedToolId = ROUTE_TOOL_MAP[normalized];
+  return Boolean(matchedToolId && tools.some((tool) => tool.id === matchedToolId));
+}
+
 export function App() {
   const documentCore = useMemo(() => createDocumentCorePort(), []);
   const { addOperation } = useRecentOperations();
@@ -228,17 +245,29 @@ export function App() {
   }, [workZone]);
 
   useEffect(() => {
-    if (withoutAppBase(window.location.pathname) === "/") {
+    const pathname = withoutAppBase(window.location.pathname).replace(/\/$/, "");
+    if (pathname === "") {
       const route = withAppBase(workZone === "img" ? "/img" : "/pdf");
       window.history.replaceState({ zone: workZone }, "", route);
       activePath.current = route;
+      return;
     }
-  }, [workZone]);
+    if (!isKnownAppRoute(pathname, directRouteTools)) {
+      const fallbackRoute = withAppBase("/pdf");
+      window.history.replaceState({}, "", fallbackRoute);
+      activePath.current = fallbackRoute;
+      setWorkZone("pdf");
+      setActiveDedicatedTool(null);
+    }
+  }, [directRouteTools, workZone]);
 
   // Sincroniza a URL do navegador com a zona ativa e ferramenta
   useEffect(() => {
     function handlePopState() {
       const destination = withoutAppBase(window.location.pathname).replace(/\/$/, "");
+      if (ROOT_EXTERNAL_ROUTES.has(destination)) {
+        return;
+      }
       const destinationTool = directRouteTools.find(
         (tool) => tool.id === ROUTE_TOOL_MAP[destination],
       );
@@ -256,6 +285,7 @@ export function App() {
         return;
       }
       activePath.current = window.location.pathname;
+      setInitialFilesForTool([]);
       setActiveSuite("overview");
       if (typeof window !== "undefined") {
         window.scrollTo({ top: 0, left: 0, behavior: "instant" });
@@ -287,6 +317,11 @@ export function App() {
           return;
         }
       }
+
+      const fallbackRoute = withAppBase("/pdf");
+      window.history.replaceState({}, "", fallbackRoute);
+      activePath.current = fallbackRoute;
+      setWorkZone("pdf");
       setActiveDedicatedTool(null);
     }
 
@@ -431,6 +466,10 @@ export function App() {
             onOpenTool={(toolId, files) => {
               const found = dynamicTools.find((candidate) => candidate.id === toolId);
               if (found) selectToolWithUrl(found, files);
+            }}
+            onNavigateToTool={(toolId) => {
+              const found = dynamicTools.find((candidate) => candidate.id === toolId);
+              if (found) selectToolWithUrl(found);
             }}
             onBack={() => {
               selectToolWithUrl(null);

@@ -145,10 +145,13 @@ export function PdfPageGridPanel({
       {/* Barra de Ações Rápidas no Topo */}
       <div className="pdf-page-grid-toolbar">
         <div className="pdf-page-grid-stats">
-          <span className="pdf-page-grid-title">Organização Visual de Páginas</span>
+          <span className="pdf-page-grid-title">{translate("workspace.pageGrid.title")}</span>
           <span className="pdf-page-grid-counter">
-            {activePagesCount} de {totalPages} página(s) ativas
-            {deletedPagesCount > 0 && ` (${deletedPagesCount} excluída(s))`}
+            {translate("workspace.pageGrid.activeCount")
+              .replace("{active}", String(activePagesCount))
+              .replace("{total}", String(totalPages))}
+            {deletedPagesCount > 0 &&
+              ` ${translate("workspace.pageGrid.deletedCount").replace("{count}", String(deletedPagesCount))}`}
           </span>
         </div>
 
@@ -158,12 +161,12 @@ export function PdfPageGridPanel({
               {allowRotation && (
                 <Button variant="ghost" size="compact" onClick={onRotateAll}>
                   <RotateCw size={14} />
-                  <span>Girar Todas</span>
+                  <span>{translate("workspace.pageGrid.rotateAll")}</span>
                 </Button>
               )}
               <Button variant="ghost" size="compact" onClick={onResetOrder}>
                 <ArrowLeftRight size={14} />
-                <span>Restaurar Ordem</span>
+                <span>{translate("workspace.pageGrid.resetOrder")}</span>
               </Button>
             </>
           ) : (
@@ -177,7 +180,7 @@ export function PdfPageGridPanel({
               </Button>
               <Button variant="ghost" size="compact" onClick={handleInvertSelection}>
                 <ArrowLeftRight size={14} />
-                <span>Inverter</span>
+                <span>{translate("workspace.pageGrid.invert")}</span>
               </Button>
             </>
           )}
@@ -187,19 +190,21 @@ export function PdfPageGridPanel({
       {mode === "extract" && (
         <div className="pdf-page-extract-bar">
           <div className="pdf-page-extract-input-group">
-            <label htmlFor="extract-range-input">Intervalo de páginas:</label>
+            <label htmlFor="extract-range-input">
+              {translate("workspace.pageGrid.rangeLabel")}
+            </label>
             <input
               id="extract-range-input"
               type="text"
-              placeholder="Ex: 1-3, 5, 8-10"
+              placeholder={translate("workspace.pageGrid.rangePlaceholder")}
               value={rangeInput}
               onChange={handleRangeChange}
               className="pdf-page-range-input"
             />
           </div>
           <div className="pdf-page-extract-badge">
-            <strong>{selectedIndices.length}</strong> de <strong>{pages.length}</strong>{" "}
-            {translate("workspace.pageGrid.selectedCount")}
+            <strong>{selectedIndices.length}</strong> {translate("common.ofConnector")}{" "}
+            <strong>{pages.length}</strong> {translate("workspace.pageGrid.selectedCount")}
           </div>
         </div>
       )}
@@ -220,7 +225,9 @@ export function PdfPageGridPanel({
                 onClick={() => handleToggleSelect(page.originalIndex)}
               >
                 <div className="pdf-page-card-header">
-                  <span className="pdf-page-badge">Pág. {page.originalIndex}</span>
+                  <span className="pdf-page-badge">
+                    {translate("common.pageShort").replace("{page}", String(page.originalIndex))}
+                  </span>
                   <div
                     className={`pdf-page-checkbox ${isSelected ? "pdf-page-checkbox--checked" : ""}`}
                   >
@@ -233,7 +240,10 @@ export function PdfPageGridPanel({
                     src={realThumb}
                     pageNumber={page.originalIndex}
                     onRequest={onPreviewPageChange}
-                    alt={`Miniatura página ${page.originalIndex}`}
+                    alt={translate("common.pageGridThumbnailAlt").replace(
+                      "{page}",
+                      String(page.originalIndex),
+                    )}
                     className="pdf-page-thumbnail-img"
                     style={{
                       transform: `rotate(${page.rotation}deg)`,
@@ -258,8 +268,11 @@ export function PdfPageGridPanel({
               <div className="pdf-page-card-header">
                 <span className="pdf-page-badge">
                   {isDeleted
-                    ? `Pág. ${page.originalIndex} (Excluída)`
-                    : `Pág. ${page.originalIndex}`}
+                    ? translate("workspace.pageGrid.pageDeletedShort").replace(
+                        "{page}",
+                        String(page.originalIndex),
+                      )
+                    : translate("common.pageShort").replace("{page}", String(page.originalIndex))}
                 </span>
               </div>
 
@@ -268,7 +281,10 @@ export function PdfPageGridPanel({
                   src={realThumb}
                   pageNumber={page.originalIndex}
                   onRequest={onPreviewPageChange}
-                  alt={`Miniatura página ${page.originalIndex}`}
+                  alt={translate("common.pageGridThumbnailAlt").replace(
+                    "{page}",
+                    String(page.originalIndex),
+                  )}
                   className="pdf-page-thumbnail-img"
                   style={{
                     transform: `rotate(${page.rotation}deg)`,
@@ -287,8 +303,11 @@ export function PdfPageGridPanel({
                           e.stopPropagation();
                           handleRotate(index);
                         }}
-                        title="Girar 90°"
-                        aria-label={`Girar página ${page.originalIndex} em 90 graus`}
+                        title={translate("workspace.pageGrid.rotate")}
+                        aria-label={translate("workspace.pageGrid.rotatePageAria").replace(
+                          "{page}",
+                          String(page.originalIndex),
+                        )}
                       >
                         <RotateCw size={13} />
                       </button>
@@ -300,8 +319,11 @@ export function PdfPageGridPanel({
                         e.stopPropagation();
                         handleToggleDelete(index);
                       }}
-                      title="Excluir página"
-                      aria-label={`Excluir página ${page.originalIndex}`}
+                      title={translate("workspace.pageGrid.deleteTitle")}
+                      aria-label={translate("workspace.pageGrid.deletePageAria").replace(
+                        "{page}",
+                        String(page.originalIndex),
+                      )}
                     >
                       <Trash2 size={13} />
                     </button>
@@ -310,7 +332,9 @@ export function PdfPageGridPanel({
 
                 {isDeleted && (
                   <div className="pdf-page-deleted-overlay">
-                    <span className="pdf-page-deleted-text">Página Excluída</span>
+                    <span className="pdf-page-deleted-text">
+                      {translate("workspace.pageGrid.deletedOverlay")}
+                    </span>
                     <button
                       type="button"
                       className="pdf-page-undo-btn"
@@ -320,7 +344,7 @@ export function PdfPageGridPanel({
                       }}
                     >
                       <Undo2 size={13} />
-                      <span>Desfazer</span>
+                      <span>{translate("workspace.pageGrid.undo")}</span>
                     </button>
                   </div>
                 )}
@@ -337,7 +361,7 @@ export function PdfPageGridPanel({
                           e.stopPropagation();
                           handleRotate(index);
                         }}
-                        title="Girar 90°"
+                        title={translate("workspace.pageGrid.rotate")}
                       >
                         <RotateCw size={14} />
                       </button>
@@ -349,7 +373,7 @@ export function PdfPageGridPanel({
                         e.stopPropagation();
                         handleToggleDelete(index);
                       }}
-                      title="Excluir esta página"
+                      title={translate("workspace.pageGrid.deleteThisTitle")}
                     >
                       <Trash2 size={14} />
                     </button>
@@ -364,7 +388,7 @@ export function PdfPageGridPanel({
                     }}
                   >
                     <Undo2 size={13} />
-                    <span>Recuperar página</span>
+                    <span>{translate("workspace.pageGrid.recoverPage")}</span>
                   </button>
                 )}
               </div>

@@ -39,7 +39,10 @@ pub struct ImportDocumentBytesRequest {
     pub project_path: String,
     pub title: String,
     pub mime_type: String,
+    #[serde(default)]
     pub bytes: Vec<u8>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bytes_base64: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -57,7 +60,10 @@ pub struct RecordLauncherResultRequest {
     pub input_artifact_ids: Vec<String>,
     pub tool_id: String,
     pub mime_type: String,
+    #[serde(default)]
     pub bytes: Vec<u8>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bytes_base64: Option<String>,
     pub parameters: Value,
 }
 
@@ -101,16 +107,102 @@ pub fn import_document(request: ImportDocumentRequest) -> CoreResult<ImportedDoc
     )
 }
 
-pub fn import_document_bytes(request: ImportDocumentBytesRequest) -> CoreResult<ImportedDocument> {
-    if request.bytes.len() > 256 * 1024 * 1024 {
+/// Decodifica Base64 RFC 4648 estrito validando o tamanho decodificado antes de alocar memória.
+pub fn decode_base64_limited(encoded: &str, max_decoded_bytes: usize) -> CoreResult<Vec<u8>> {
+    use base64::{Engine as _, engine::general_purpose::STANDARD};
+
+    if encoded.is_empty() {
+        return Ok(Vec::new());
+    }
+    if !encoded.len().is_multiple_of(4) {
         return Err(CoreError::new(
-            ErrorCode::ResourceLimit,
-            "O arquivo excede 256 MiB para importação pela interface.",
+            ErrorCode::InvalidArgument,
+            "Conteúdo Base64 inválido (comprimento não múltiplo de 4).",
         ));
     }
+    let padding = if encoded.ends_with("==") {
+        2
+    } else if encoded.ends_with('=') {
+        1
+    } else {
+        0
+    };
+    let decoded_len = (encoded.len() / 4)
+        .checked_mul(3)
+        .and_then(|n| n.checked_sub(padding))
+        .ok_or_else(|| {
+            CoreError::new(
+                ErrorCode::ResourceLimit,
+                "O arquivo decodificado excede o limite permitido.",
+            )
+        })?;
+    if decoded_len > max_decoded_bytes {
+        return Err(CoreError::new(
+            ErrorCode::ResourceLimit,
+            format!(
+                "O arquivo excede o limite de {} MiB.",
+                max_decoded_bytes / (1024 * 1024)
+            ),
+        ));
+    }
+    let mut out = Vec::with_capacity(decoded_len);
+    STANDARD
+        .decode_vec(encoded, &mut out)
+        .map_err(|_| CoreError::new(ErrorCode::InvalidArgument, "Conteúdo Base64 inválido."))?;
+    if out.len() > max_decoded_bytes {
+        return Err(CoreError::new(
+            ErrorCode::ResourceLimit,
+            format!(
+                "O arquivo excede o limite de {} MiB.",
+                max_decoded_bytes / (1024 * 1024)
+            ),
+        ));
+    }
+    Ok(out)
+}
+
+/// Resolve bytes enviados em vetor bruto ou em `bytesBase64`, aplicando o teto máximo permitido.
+pub fn resolve_payload_bytes(
+    bytes: Vec<u8>,
+    bytes_base64: Option<String>,
+    max_decoded_bytes: usize,
+) -> CoreResult<Vec<u8>> {
+    match bytes_base64 {
+        Some(encoded) => {
+            if !bytes.is_empty() {
+                return Err(CoreError::new(
+                    ErrorCode::InvalidArgument,
+                    "Informe apenas bytes ou bytesBase64, nunca ambos.",
+                ));
+            }
+            decode_base64_limited(&encoded, max_decoded_bytes)
+        }
+        None => {
+            if bytes.len() > max_decoded_bytes {
+                return Err(CoreError::new(
+                    ErrorCode::ResourceLimit,
+                    format!(
+                        "O arquivo excede o limite de {} MiB.",
+                        max_decoded_bytes / (1024 * 1024)
+                    ),
+                ));
+            }
+            Ok(bytes)
+        }
+    }
+}
+
+pub fn import_document_bytes(
+    mut request: ImportDocumentBytesRequest,
+) -> CoreResult<ImportedDocument> {
+    let bytes = resolve_payload_bytes(
+        std::mem::take(&mut request.bytes),
+        request.bytes_base64.take(),
+        256 * 1024 * 1024,
+    )?;
     let project_path = crate::grant_broker::require_granted(&request.project_path)?;
     ProjectStore::open(project_path)?.import_document_bytes(
-        &request.bytes,
+        &bytes,
         &request.title,
         &request.mime_type,
     )
@@ -128,7 +220,14 @@ pub fn read_artifact_bytes(request: ReadArtifactBytesRequest) -> CoreResult<Vec<
     store.read_artifact_bytes(&request.artifact_id)
 }
 
-pub fn record_launcher_result(request: RecordLauncherResultRequest) -> CoreResult<PdfToolResult> {
+pub fn record_launcher_result(
+    mut request: RecordLauncherResultRequest,
+) -> CoreResult<PdfToolResult> {
+    request.bytes = resolve_payload_bytes(
+        std::mem::take(&mut request.bytes),
+        request.bytes_base64.take(),
+        256 * 1024 * 1024,
+    )?;
     if request.bytes.is_empty() || request.bytes.len() > 256 * 1024 * 1024 {
         return Err(CoreError::new(
             ErrorCode::ResourceLimit,
@@ -144,7 +243,7 @@ pub fn record_launcher_result(request: RecordLauncherResultRequest) -> CoreResul
             "application/pdf" | "application/zip"
         ),
         "pdf-to-jpg" => matches!(request.mime_type.as_str(), "image/jpeg" | "application/zip"),
-        "text-compare" => request.mime_type == "text/plain",
+        "text-compare" | "text-translate" | "text-review" => request.mime_type == "text/plain",
         "pdf-ocr" => matches!(request.mime_type.as_str(), "application/pdf" | "text/plain"),
         _ => false,
     };
@@ -158,7 +257,7 @@ pub fn record_launcher_result(request: RecordLauncherResultRequest) -> CoreResul
         "pdf-merge" => (2..=32).contains(&request.input_artifact_ids.len()),
         "images-to-pdf" => (1..=32).contains(&request.input_artifact_ids.len()),
         "pdf-split" | "pdf-rotate" | "pdf-watermark" | "pdf-page-numbers" | "pdf-to-jpg"
-        | "pdf-ocr" => request.input_artifact_ids.len() == 1,
+        | "pdf-ocr" | "text-translate" | "text-review" => request.input_artifact_ids.len() == 1,
         "text-compare" => request.input_artifact_ids.len() == 2,
         _ => false,
     };
@@ -187,6 +286,13 @@ pub fn record_launcher_result(request: RecordLauncherResultRequest) -> CoreResul
         let mime = &store.get_artifact(id)?.mime_type;
         let valid_input_mime = match request.tool_id.as_str() {
             "text-compare" => mime == "text/plain",
+            "text-translate" | "text-review" => {
+                mime == "text/plain"
+                    || mime == "text/markdown"
+                    || mime == "application/pdf"
+                    || mime
+                        == "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+            }
             "images-to-pdf" => mime.starts_with("image/"),
             "pdf-ocr" => mime == "application/pdf" || mime.starts_with("image/"),
             _ => mime == "application/pdf",
@@ -351,4 +457,78 @@ pub fn convert_office_document(
         let _ = crate::grant_broker::require_granted(project_path)?;
     }
     crate::office_engine::convert_office_bytes(&request)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+    use std::fs;
+    use uuid::Uuid;
+
+    #[test]
+    fn records_text_review_and_translate_with_text_plain() {
+        let temp_dir = std::env::temp_dir().join(format!("nexohub-cmd-test-{}", Uuid::new_v4()));
+        fs::create_dir_all(&temp_dir).expect("diretório de teste deve ser criado");
+        let project_path = temp_dir.join("Projeto.nexohub");
+        crate::grant_broker::grant_path(&temp_dir).expect("caminho deve receber permissão");
+
+        let mut store = ProjectStore::create(&project_path, "Texto").expect("projeto");
+        let original = store
+            .import_document_bytes(b"Texto original para revisao", "nota.txt", "text/plain")
+            .expect("importação");
+        drop(store);
+
+        let review_res = record_launcher_result(RecordLauncherResultRequest {
+            project_path: project_path.to_string_lossy().into_owned(),
+            document_id: original.document.id.clone(),
+            input_artifact_ids: vec![original.artifact.id.clone()],
+            tool_id: "text-review".to_owned(),
+            mime_type: "text/plain".to_owned(),
+            bytes: b"Texto revisado".to_vec(),
+            bytes_base64: None,
+            parameters: json!({}),
+        })
+        .expect("text-review com text/plain e 1 entrada deve ser aceito");
+        assert_eq!(review_res.artifact.mime_type, "text/plain");
+        assert_eq!(review_res.operation.tool_id, "text-review");
+
+        let translate_res = record_launcher_result(RecordLauncherResultRequest {
+            project_path: project_path.to_string_lossy().into_owned(),
+            document_id: original.document.id.clone(),
+            input_artifact_ids: vec![original.artifact.id.clone()],
+            tool_id: "text-translate".to_owned(),
+            mime_type: "text/plain".to_owned(),
+            bytes: b"Translated text".to_vec(),
+            bytes_base64: None,
+            parameters: json!({"sourceLang": "pt", "targetLang": "en"}),
+        })
+        .expect("text-translate com text/plain e 1 entrada deve ser aceito");
+        assert_eq!(translate_res.artifact.mime_type, "text/plain");
+        assert_eq!(translate_res.operation.tool_id, "text-translate");
+
+        let _ = fs::remove_dir_all(&temp_dir);
+    }
+
+    #[test]
+    fn decode_base64_limited_validates_rfc4648_and_size_limit() {
+        assert_eq!(decode_base64_limited("SGVsbG8=", 16).unwrap(), b"Hello");
+        assert_eq!(decode_base64_limited("", 16).unwrap(), Vec::<u8>::new());
+
+        // Whitespace, caracteres fora do alfabeto e padding inválido devem falhar com InvalidArgument
+        for invalid in ["SGVs bG8=", "SGVs*G8=", "SGVsbG8", "====", "SG=sbG8="] {
+            assert_eq!(
+                decode_base64_limited(invalid, 64).unwrap_err().code,
+                ErrorCode::InvalidArgument,
+                "Entrada inválida aceita indevidamente: {invalid}"
+            );
+        }
+
+        // Exceder o teto deve falhar com ResourceLimit sem alocar além do teto
+        assert_eq!(
+            decode_base64_limited("SGVsbG8=", 4).unwrap_err().code,
+            ErrorCode::ResourceLimit
+        );
+        assert_eq!(decode_base64_limited("SGVsbG8=", 5).unwrap(), b"Hello");
+    }
 }

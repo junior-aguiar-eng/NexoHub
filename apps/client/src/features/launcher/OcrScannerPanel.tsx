@@ -12,6 +12,7 @@ import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { translate } from "@/i18n";
 import type { OcrPageReport } from "@/platform/browser-ocr";
+import { saveOrDownloadBlob } from "@/platform/save-output";
 import { OutputDownloadAction } from "./OutputDownloadAction";
 import "./OcrScannerPanel.css";
 
@@ -32,7 +33,8 @@ export type OcrScannerPanelProps = {
   onCancel?: () => void;
   downloadUrl?: string | null;
   outputFileName?: string;
-  onSaveOutput?: () => void;
+  onSaveResult?: () => void;
+  onSaveOutput?: (blob: Blob, fileName: string) => Promise<boolean>;
 };
 
 export function OcrScannerPanel({
@@ -52,9 +54,11 @@ export function OcrScannerPanel({
   onCancel,
   downloadUrl,
   outputFileName,
+  onSaveResult,
   onSaveOutput,
 }: OcrScannerPanelProps) {
   const [copied, setCopied] = useState(false);
+  const [saveError, setSaveError] = useState<string | null>(null);
 
   async function handleCopy() {
     if (!recognizedText) return;
@@ -67,17 +71,19 @@ export function OcrScannerPanel({
     }
   }
 
-  function handleDownloadTxt() {
+  async function handleDownloadTxt() {
     if (!recognizedText) return;
+    setSaveError(null);
     const blob = new Blob([recognizedText], { type: "text/plain;charset=utf-8" });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement("a");
-    link.href = url;
-    link.download = `${fileName.replace(/\.[^/.]+$/, "")}_ocr.txt`;
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-    URL.revokeObjectURL(url);
+    try {
+      await saveOrDownloadBlob(
+        onSaveOutput ? (req) => onSaveOutput(req.blob, req.fileName) : undefined,
+        blob,
+        `${fileName.replace(/\.[^/.]+$/, "")}_ocr.txt`,
+      );
+    } catch {
+      setSaveError(translate("dedicated.errorSaving"));
+    }
   }
 
   const wordCount = recognizedText.trim() ? recognizedText.trim().split(/\s+/).length : 0;
@@ -226,7 +232,7 @@ export function OcrScannerPanel({
               <Button
                 variant="secondary"
                 size="compact"
-                onClick={handleDownloadTxt}
+                onClick={() => void handleDownloadTxt()}
                 disabled={!recognizedText || isScanning}
                 title={translate("workspace.ocr.downloadTooltip")}
               >
@@ -235,11 +241,16 @@ export function OcrScannerPanel({
               </Button>
             </div>
           </div>
-          {(downloadUrl || onSaveOutput) && outputFileName && (
+          {saveError && (
+            <p role="alert" style={{ margin: 0, fontSize: "0.8rem", color: "#dc2626" }}>
+              {saveError}
+            </p>
+          )}
+          {(downloadUrl || onSaveResult) && outputFileName && (
             <OutputDownloadAction
               downloadUrl={downloadUrl ?? null}
               outputFileName={outputFileName}
-              onSaveOutput={onSaveOutput}
+              onSaveOutput={onSaveResult}
               className="ocr-result-download"
             >
               {translate("workspace.ocr.downloadResult")}

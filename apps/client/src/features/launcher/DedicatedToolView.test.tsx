@@ -1,4 +1,5 @@
 import type { ReviewFinding } from "@nexohub/domain";
+import { ToolRunError } from "@nexohub/tool-sdk";
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { PDFDocument } from "pdf-lib";
 import { describe, expect, it, vi } from "vitest";
@@ -6,6 +7,9 @@ import { CloudAccountContext } from "@/features/cloud/CloudAccountContext";
 import { BrowserDocumentCorePort } from "@/platform/browser-document-core";
 import * as browserReviewer from "@/platform/browser-reviewer";
 import { createDisabledCloudAccount } from "@/platform/cloud-account";
+import * as launcherToolRunner from "@/platform/launcher-tool-runner";
+import * as pdfEngine from "@/platform/pdf-engine";
+import { allowToolNavigation } from "@/platform/tool-navigation-guard";
 import { DedicatedToolView } from "./DedicatedToolView";
 import { launcherTools } from "./data";
 
@@ -603,4 +607,199 @@ it("renderiza a barra de acao inferior com a classe dedicated-tool-bottom-bar", 
   expect(bottomBar).not.toBeNull();
   const actionButton = bottomBar?.querySelector(".ilovepdf-action-red-btn");
   expect(actionButton).not.toBeNull();
+});
+
+it("não exibe window.confirm ao trocar de zona após concluir ferramenta shouldStayInWorkspace (F19)", async () => {
+  const tool = launcherTools.find((item) => item.id === "pdf-repair");
+  if (!tool) throw new Error("Ferramenta pdf-repair ausente");
+
+  const previewSpy = vi
+    .spyOn(pdfEngine, "renderPdfPageToDataUrl")
+    .mockResolvedValue("data:image/png;base64,repaired");
+  const runSpy = vi.spyOn(launcherToolRunner, "runLauncherTool").mockResolvedValueOnce({
+    blob: new Blob(["%PDF-1.4\nrepaired"], { type: "application/pdf" }),
+    fileName: "reparado.pdf",
+    categoryKey: "recent.type.pdf",
+    pdfRepairReport: {
+      fixedHeader: true,
+      fixedEof: false,
+      fixedTrailer: false,
+      fixedXref: false,
+      recoveredPages: 1,
+      totalDetectedPages: 1,
+      originalSize: 100,
+      repairedSize: 120,
+      warnings: [],
+    },
+  });
+  const confirmSpy = vi.spyOn(window, "confirm").mockReturnValue(false);
+  const onOperationComplete = vi.fn();
+
+  try {
+    render(
+      <DedicatedToolView
+        tool={tool}
+        documentCore={new BrowserDocumentCorePort()}
+        onBack={vi.fn()}
+        initialFiles={[new File(["%PDF-1.4\n"], "corrompido.pdf", { type: "application/pdf" })]}
+        onOperationComplete={onOperationComplete}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Reparar PDF" }));
+    await waitFor(() => expect(onOperationComplete).toHaveBeenCalledOnce());
+    await screen.findByRole("link", { name: /Baixar/i });
+
+    expect(allowToolNavigation("zone")).toBe(true);
+    expect(confirmSpy).not.toHaveBeenCalled();
+  } finally {
+    previewSpy.mockRestore();
+    runSpy.mockRestore();
+    confirmSpy.mockRestore();
+  }
+});
+
+it("inclui pdf-split em isGridTool para renderizar todas as miniaturas iniciais (F21)", async () => {
+  const tool = launcherTools.find((item) => item.id === "pdf-split");
+  if (!tool) throw new Error("Ferramenta pdf-split ausente");
+
+  const pdf = await PDFDocument.create();
+  pdf.addPage([100, 100]);
+  pdf.addPage([100, 100]);
+  pdf.addPage([100, 100]);
+  const file = new File([(await pdf.save()) as unknown as BlobPart], "tres.pdf", {
+    type: "application/pdf",
+  });
+
+  const thumbSpy = vi
+    .spyOn(pdfEngine, "renderPdfPagesThumbnails")
+    .mockResolvedValue(["data:1", "data:2", "data:3"]);
+
+  try {
+    render(
+      <DedicatedToolView
+        tool={tool}
+        documentCore={new BrowserDocumentCorePort()}
+        onBack={vi.fn()}
+        initialFiles={[file]}
+      />,
+    );
+
+    await waitFor(() => expect(thumbSpy).toHaveBeenCalled());
+    expect(thumbSpy.mock.calls[0]?.[1]).toEqual([1, 2, 3]);
+  } finally {
+    thumbSpy.mockRestore();
+  }
+});
+
+it("evita NaN em savedPercent quando totalOriginalBytes === 0 (F21)", async () => {
+  const tool = launcherTools.find((item) => item.id === "pdf-compress");
+  if (!tool) throw new Error("Ferramenta pdf-compress ausente");
+
+  const runSpy = vi.spyOn(launcherToolRunner, "runLauncherTool").mockResolvedValueOnce({
+    blob: new Blob(["ok"], { type: "application/pdf" }),
+    fileName: "vazio_comprimido.pdf",
+    categoryKey: "recent.type.pdf",
+  });
+
+  try {
+    const { container } = render(
+      <DedicatedToolView
+        tool={tool}
+        documentCore={new BrowserDocumentCorePort()}
+        onBack={vi.fn()}
+        initialFiles={[new File([], "vazio.pdf", { type: "application/pdf" })]}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: /Comprimir PDF/i }));
+    await waitFor(() =>
+      expect(
+        screen.getByRole("heading", { name: /Pronto! Arquivo processado/i }),
+      ).toBeInTheDocument(),
+    );
+    const savingsVal = container.querySelector(".ilovepdf-savings-val");
+    expect(savingsVal?.textContent).not.toContain("NaN");
+    expect(savingsVal?.textContent).toBe("<1%");
+  } finally {
+    runSpy.mockRestore();
+  }
+});
+
+it("não reutiliza miniatura da página 48 como lastPageThumb em pdf-split com > 48 páginas e solicita página final sob demanda", async () => {
+  const tool = launcherTools.find((item) => item.id === "pdf-split");
+  if (!tool) throw new Error("Ferramenta pdf-split ausente");
+
+  const pageCountSpy = vi.spyOn(pdfEngine, "getPdfPageCount").mockResolvedValue(60);
+  const thumbs48 = Array.from({ length: 48 }, (_, i) => `data:page-${i + 1}`);
+  const batchSpy = vi.spyOn(pdfEngine, "renderPdfPagesThumbnails").mockResolvedValue(thumbs48);
+  const lazySpy = vi
+    .spyOn(pdfEngine, "renderPdfPageToDataUrl")
+    .mockImplementation(async (_bytes, page) => `data:lazy-${page}`);
+
+  try {
+    render(
+      <DedicatedToolView
+        tool={tool}
+        documentCore={new BrowserDocumentCorePort()}
+        onBack={vi.fn()}
+        initialFiles={[new File(["%PDF-1.4\n"], "sessenta.pdf", { type: "application/pdf" })]}
+      />,
+    );
+
+    await waitFor(() => expect(batchSpy).toHaveBeenCalled());
+    await waitFor(() =>
+      expect(lazySpy).toHaveBeenCalledWith(
+        expect.any(Uint8Array),
+        60,
+        0.6,
+        expect.any(AbortSignal),
+      ),
+    );
+
+    const endImg = await screen.findByAltText("Página 60");
+    expect(endImg).toHaveAttribute("src", "data:lazy-60");
+    expect(endImg).not.toHaveAttribute("src", "data:page-48");
+  } finally {
+    pageCountSpy.mockRestore();
+    batchSpy.mockRestore();
+    lazySpy.mockRestore();
+  }
+});
+
+it("exibe exatamente um [role='alert'] quando pdf-unlock falha", async () => {
+  const tool = launcherTools.find((item) => item.id === "pdf-unlock");
+  if (!tool) throw new Error("Ferramenta pdf-unlock ausente");
+
+  const runSpy = vi
+    .spyOn(launcherToolRunner, "runLauncherTool")
+    .mockRejectedValueOnce(
+      new ToolRunError("INVALID_INPUT", "A senha informada não abre este PDF."),
+    );
+
+  try {
+    const { container } = render(
+      <DedicatedToolView
+        tool={tool}
+        documentCore={new BrowserDocumentCorePort()}
+        onBack={vi.fn()}
+        initialFiles={[new File(["%PDF-1.4\n"], "protegido.pdf", { type: "application/pdf" })]}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: /Desbloquear PDF/i }));
+
+    await waitFor(() => {
+      const alerts = screen.getAllByRole("alert");
+      expect(alerts).toHaveLength(1);
+    });
+
+    expect(container.querySelectorAll('[role="alert"]')).toHaveLength(1);
+    expect(container.querySelector(".unlock-error-banner")).toHaveTextContent(
+      "A senha informada não abre este PDF.",
+    );
+    expect(container.querySelector(".dedicated-tool-error-alert")).toBeNull();
+  } finally {
+    runSpy.mockRestore();
+  }
 });

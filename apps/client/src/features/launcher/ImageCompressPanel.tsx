@@ -167,7 +167,10 @@ export function ImageCompressPanel({
           <div className="bg-surface-raised border border-border rounded-xl p-3 flex items-center justify-between text-xs text-text-secondary mt-1">
             <span className="flex items-center gap-1.5 font-medium">
               <Sparkles className="w-3.5 h-3.5 text-blue-600 shrink-0" />
-              Redução estimada: ~{percentReduction}%
+              {translate("imageCompress.estimatedReduction").replace(
+                "{percent}",
+                String(percentReduction),
+              )}
             </span>
             <span className="font-bold text-text-primary">~{formatBytes(estimatedBytes)}</span>
           </div>

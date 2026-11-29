@@ -7,7 +7,7 @@ offline no computador do usuário.
 
 ## Versão disponível
 
-Versão 0.2.6 sincronizada e validada em 16/11/2026 (último instalador publicado no GitHub Releases: Windows 0.2.4 de 30/10/2026); website em [nexojuris.ia.br/hub/](https://nexojuris.ia.br/hub/). Instalação, atualização e casos de tradução instalada foram conferidos na validação publicada anterior; o [relatório de release](RELEASE-VALIDATION.md) delimita as evidências. OCR, tradução, resumo com IA local e revisão/suíte Office opcionais podem exigir recursos baixados sob demanda no primeiro uso. A disponibilidade offline depende dos recursos locais.
+Versão 0.2.8 sincronizada e validada em 28/11/2026 (último instalador publicado anteriormente no GitHub Releases: Windows 0.2.7 de 26/11/2026); website em [nexojuris.ia.br/hub/](https://nexojuris.ia.br/hub/). Instalação, atualização e casos de tradução instalada foram conferidos em validações publicadas anteriores; o [relatório de release](RELEASE-VALIDATION.md) delimita as evidências. OCR, tradução, resumo com IA local e revisão/suíte Office opcionais podem exigir recursos baixados sob demanda no primeiro uso. A disponibilidade offline depende dos recursos locais.
 
 ## Evolução opcional em implementação
 

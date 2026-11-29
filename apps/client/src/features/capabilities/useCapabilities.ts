@@ -1,15 +1,14 @@
 import type { CapabilityId, CapabilityItem } from "@nexohub/contracts";
 import { useCallback, useEffect, useState } from "react";
+import { translate } from "@/i18n";
 import type { DocumentCorePort } from "@/platform/document-core";
 
 export const DEFAULT_CAPABILITIES: readonly CapabilityItem[] = [
   {
     id: "translation.neural",
-    title: "Tradutor de Documentos com Inteligência Privada",
-    summary:
-      "Tradução de textos e documentos em inglês para português com fluência profissional humana.",
-    benefit:
-      "Permite traduzir contratos e relatórios com sigilo absoluto, sem que nenhum dado saia do seu computador.",
+    title: translate("capabilities.translation.title"),
+    summary: translate("capabilities.translation.summary"),
+    benefit: translate("capabilities.translation.benefit"),
     category: "translation",
     diskSizeBytes: 367001600, // ~350 MB
     status: "not_installed",
@@ -17,10 +16,9 @@ export const DEFAULT_CAPABILITIES: readonly CapabilityItem[] = [
   },
   {
     id: "ocr.vision",
-    title: "Leitor de Documentos Digitalizados (OCR)",
-    summary: "Reconhecimento óptico de caracteres em imagens e PDFs escaneados.",
-    benefit:
-      "Extrai texto de recibos, fotos de folhas e contratos digitalizados sem precisar redigitar nada.",
+    title: translate("capabilities.ocr.title"),
+    summary: translate("capabilities.ocr.summary"),
+    benefit: translate("capabilities.ocr.benefit"),
     category: "vision",
     diskSizeBytes: 157286400, // ~150 MB
     status: "not_installed",
@@ -28,10 +26,9 @@ export const DEFAULT_CAPABILITIES: readonly CapabilityItem[] = [
   },
   {
     id: "text.deep_review",
-    title: "Revisor Gramatical Profundo",
-    summary: "Análise sintática avançada com mais de 2.000 regras formais da língua culta.",
-    benefit:
-      "Caça erros sutis de concordância, regência e pontuação formal para garantir textos impecáveis.",
+    title: translate("capabilities.review.title"),
+    summary: translate("capabilities.review.summary"),
+    benefit: translate("capabilities.review.benefit"),
     category: "review",
     diskSizeBytes: 188743680, // ~180 MB
     status: "not_installed",
@@ -39,11 +36,9 @@ export const DEFAULT_CAPABILITIES: readonly CapabilityItem[] = [
   },
   {
     id: "pdf.super_compress",
-    title: "Super-Compactador de PDFs",
-    summary:
-      "Compactação profunda com reamostragem inteligente de imagens para envio por e-mail e web.",
-    benefit:
-      "Reduz arquivos pesados mantendo a legibilidade visual para respeitar limites de envio.",
+    title: translate("capabilities.compress.title"),
+    summary: translate("capabilities.compress.summary"),
+    benefit: translate("capabilities.compress.benefit"),
     category: "compression",
     diskSizeBytes: 41943040, // ~40 MB
     status: "not_installed",
@@ -51,11 +46,9 @@ export const DEFAULT_CAPABILITIES: readonly CapabilityItem[] = [
   },
   {
     id: "office.suite",
-    title: "Suíte Office NexoHub (Word, Excel e PowerPoint)",
-    summary:
-      "Motor documental portátil para converter Word, Excel e PowerPoint em PDF e exportar PDF para PowerPoint 100% offline.",
-    benefit:
-      "Preserva tabelas, fontes, gráficos e slides complexos no seu computador sem depender de servidores externos.",
+    title: translate("capabilities.office.title"),
+    summary: translate("capabilities.office.summary"),
+    benefit: translate("capabilities.office.benefit"),
     category: "office",
     diskSizeBytes: 293601280, // ~280 MB
     status: "not_installed",

@@ -100,8 +100,10 @@ describe("Tool Runner do Launcher", () => {
         }),
       ),
     );
+    const port = new HttpDocumentCorePort("https://teste.invalid");
+    Object.assign(port, { persistLauncherResult: undefined });
     const result = await runLauncherTool(
-      new HttpDocumentCorePort("https://teste.invalid"),
+      port,
       "text-review",
       input([new File(["Frase"], "minuta.txt", { type: "text/plain" })]),
     );
@@ -136,8 +138,10 @@ describe("Tool Runner do Launcher", () => {
         }),
       ),
     );
+    const port = new HttpDocumentCorePort("https://teste.invalid");
+    Object.assign(port, { persistLauncherResult: undefined });
     const result = await runLauncherTool(
-      new HttpDocumentCorePort("https://teste.invalid"),
+      port,
       "text-review",
       input([new File([text], "minuta.txt", { type: "text/plain" })]),
     );
@@ -232,6 +236,90 @@ describe("Tool Runner do Launcher", () => {
       expect.objectContaining({ toolId: "pdf-merge", files }),
     );
     expect(result.blob).toBe(persisted);
+  });
+
+  it("persiste text-review e text-translate via persistLauncherResult (incluindo texto digitado sem arquivo)", async () => {
+    const port = new BrowserDocumentCorePort();
+    const persistedReview = new Blob(["revisão persistida"], { type: "text/plain" });
+    const persistedTranslate = new Blob(["tradução persistida"], { type: "text/plain" });
+    const persistLauncherResult = vi
+      .fn()
+      .mockResolvedValueOnce(persistedReview)
+      .mockResolvedValueOnce(persistedTranslate)
+      .mockResolvedValueOnce(persistedTranslate);
+    Object.assign(port, { persistLauncherResult });
+
+    const reviewSpy = vi.spyOn(browserReviewer, "performBrowserReview").mockResolvedValueOnce([]);
+    const translateSpy = vi
+      .spyOn(browserTranslator, "performBrowserTranslation")
+      .mockResolvedValue({
+        translatedText: "Olá mundo",
+        sourceLang: "en",
+        targetLang: "pt",
+        engine: "transformers.js-m2m100",
+      });
+
+    try {
+      const reviewRes = await runLauncherTool(port, "text-review", {
+        ...input([]),
+        firstText: "Texto digitado para revisão.",
+      });
+      expect(persistLauncherResult).toHaveBeenNthCalledWith(
+        1,
+        expect.objectContaining({
+          toolId: "text-review",
+          files: [
+            expect.objectContaining({
+              name: "documento_digitado.txt",
+              type: "text/plain;charset=utf-8",
+            }),
+          ],
+        }),
+      );
+      expect(reviewRes.blob).toBe(persistedReview);
+
+      const translateTypedRes = await runLauncherTool(port, "text-translate", {
+        ...input([]),
+        firstText: "Hello world",
+        translationSourceLang: "en",
+        translationTargetLang: "pt",
+      });
+      expect(persistLauncherResult).toHaveBeenNthCalledWith(
+        2,
+        expect.objectContaining({
+          toolId: "text-translate",
+          files: [
+            expect.objectContaining({
+              name: "documento_digitado.txt",
+              type: "text/plain;charset=utf-8",
+            }),
+          ],
+          parameters: expect.objectContaining({
+            sourceLanguage: "en",
+            targetLanguage: "pt",
+          }),
+        }),
+      );
+      expect(translateTypedRes.blob).toBe(persistedTranslate);
+
+      const uploadedFile = new File(["Hello world"], "contrato.txt", { type: "text/plain" });
+      const translateFileRes = await runLauncherTool(port, "text-translate", {
+        ...input([uploadedFile]),
+        translationSourceLang: "en",
+        translationTargetLang: "pt",
+      });
+      expect(persistLauncherResult).toHaveBeenNthCalledWith(
+        3,
+        expect.objectContaining({
+          toolId: "text-translate",
+          files: [uploadedFile],
+        }),
+      );
+      expect(translateFileRes.blob).toBe(persistedTranslate);
+    } finally {
+      reviewSpy.mockRestore();
+      translateSpy.mockRestore();
+    }
   });
 
   it("converte imagens em PDF no launcher", async () => {

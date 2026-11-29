@@ -94,7 +94,7 @@ export function CloudQuotaDashboard({ usage, processingEnabled }: CloudQuotaDash
           title={t("account.page.ocrQuota")}
           balance={usage.ocrPages}
           icon={<FileScan size={18} />}
-          unitLabel="páginas"
+          unitLabel={t("cloudProcessing.pagesUnit")}
         />
         <QuotaCard
           title={t("account.page.translationQuota")}

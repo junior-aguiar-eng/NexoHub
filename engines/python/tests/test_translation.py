@@ -88,6 +88,7 @@ def test_rejects_missing_model() -> None:
 
 def test_protocol_reports_unavailable_model(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.delenv("NEXOHUB_TRANSLATION_MODELS_DIR", raising=False)
+    monkeypatch.delenv("NEXOHUB_MODELS_DIR", raising=False)
     response = handle_request(
         {
             "id": "translation-1",
@@ -232,5 +233,16 @@ def test_list_installed_models_with_valid_and_invalid_models() -> None:
             assert response["result"]["models"][0]["modelId"] == "opus-pt-en"
         finally:
             os.environ.pop("NEXOHUB_TRANSLATION_MODELS_DIR", None)
+
+
+def test_configured_models_root_accepts_nexohub_models_dir(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    from nexohub_document_engine.translation import _configured_models_root
+
+    monkeypatch.delenv("NEXOHUB_TRANSLATION_MODELS_DIR", raising=False)
+    monkeypatch.setenv("NEXOHUB_MODELS_DIR", str(tmp_path))
+
+    assert _configured_models_root() == tmp_path.resolve()
 
 

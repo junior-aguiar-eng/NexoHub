@@ -80,4 +80,73 @@ describe("HtmlToPdfPanel", () => {
     fireEvent.change(orientSelect, { target: { value: "landscape" } });
     expect(onOrientationChange).toHaveBeenCalledWith("landscape");
   });
+
+  it("rejeita arquivo HTML vazio (0 B) com mensagem i18n sem habilitar envio", () => {
+    const onContentChange = vi.fn();
+    const onFileUpload = vi.fn();
+
+    const { container } = render(
+      <HtmlToPdfPanel
+        htmlContent=""
+        onHtmlContentChange={onContentChange}
+        onFileUpload={onFileUpload}
+        pageSize="A4"
+        onPageSizeChange={vi.fn()}
+        orientation="portrait"
+        onOrientationChange={vi.fn()}
+        margin="normal"
+        onMarginChange={vi.fn()}
+      />,
+    );
+
+    const input = container.querySelector('input[type="file"]') as HTMLInputElement;
+    expect(input).not.toBeNull();
+    const emptyFile = new File([], "vazio.html", { type: "text/html" });
+    fireEvent.change(input, { target: { files: [emptyFile] } });
+
+    expect(screen.getByRole("alert")).toHaveTextContent(/vazio/i);
+    expect(onFileUpload).not.toHaveBeenCalled();
+    expect(onContentChange).not.toHaveBeenCalled();
+  });
+
+  it("exibe erro i18n quando FileReader falha ao ler arquivo HTML", () => {
+    const onContentChange = vi.fn();
+    const onFileUpload = vi.fn();
+    const OriginalFileReader = globalThis.FileReader;
+
+    class FailingFileReader {
+      onload: ((event: ProgressEvent<FileReader>) => void) | null = null;
+      onerror: ((event: ProgressEvent<FileReader>) => void) | null = null;
+      readAsText() {
+        this.onerror?.(new ProgressEvent("error") as ProgressEvent<FileReader>);
+      }
+    }
+
+    globalThis.FileReader = FailingFileReader as unknown as typeof FileReader;
+    try {
+      const { container } = render(
+        <HtmlToPdfPanel
+          htmlContent=""
+          onHtmlContentChange={onContentChange}
+          onFileUpload={onFileUpload}
+          pageSize="A4"
+          onPageSizeChange={vi.fn()}
+          orientation="portrait"
+          onOrientationChange={vi.fn()}
+          margin="normal"
+          onMarginChange={vi.fn()}
+        />,
+      );
+
+      const input = container.querySelector('input[type="file"]') as HTMLInputElement;
+      const file = new File(["<p>ok</p>"], "pagina.html", { type: "text/html" });
+      fireEvent.change(input, { target: { files: [file] } });
+
+      expect(screen.getByRole("alert")).toHaveTextContent(/Não foi possível ler o arquivo HTML/i);
+      expect(onFileUpload).not.toHaveBeenCalled();
+      expect(onContentChange).not.toHaveBeenCalled();
+    } finally {
+      globalThis.FileReader = OriginalFileReader;
+    }
+  });
 });

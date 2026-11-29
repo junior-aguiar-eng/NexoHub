@@ -83,6 +83,19 @@ fn validate_export_name(name: &str) -> Result<&'static str, CoreError> {
     }
 }
 
+fn write_launcher_bytes(destination: &std::path::Path, bytes: &[u8]) -> Result<(), CoreError> {
+    use std::io::Write;
+    match nexohub_core::atomic_file::write_atomic(destination, |output| output.write_all(bytes)) {
+        Ok(nexohub_core::atomic_file::AtomicWriteOutcome::Published) => Ok(()),
+        Ok(nexohub_core::atomic_file::AtomicWriteOutcome::DestinationExists) | Err(_) => {
+            Err(CoreError::new(
+                nexohub_core::ErrorCode::StorageIo,
+                "Não foi possível salvar o resultado no local escolhido.",
+            ))
+        }
+    }
+}
+
 #[tauri::command]
 async fn save_launcher_output(
     app: tauri::AppHandle,
@@ -97,29 +110,39 @@ async fn save_launcher_output(
             "O resultado excede o limite de exportação.",
         ));
     }
-    let selected = app
-        .dialog()
-        .file()
-        .set_file_name(&request.file_name)
-        .add_filter("Resultado NexoHub", &[extension])
-        .blocking_save_file();
-    let Some(selected) = selected else {
-        return Ok(None);
+    let target_path = if let Some(e2e_dir) = resolve_e2e_dialog_dir() {
+        let file_name = std::path::Path::new(&request.file_name)
+            .file_name()
+            .ok_or_else(|| {
+                CoreError::new(
+                    nexohub_core::ErrorCode::InvalidArgument,
+                    "Nome de arquivo inválido para exportação.",
+                )
+            })?;
+        e2e_dir.join(file_name)
+    } else {
+        let selected = app
+            .dialog()
+            .file()
+            .set_file_name(&request.file_name)
+            .add_filter("Resultado NexoHub", &[extension])
+            .blocking_save_file();
+        let Some(selected) = selected else {
+            return Ok(None);
+        };
+        selected
+            .as_path()
+            .ok_or_else(|| {
+                CoreError::new(
+                    nexohub_core::ErrorCode::InvalidArgument,
+                    "Caminho de exportação inválido.",
+                )
+            })?
+            .to_path_buf()
     };
-    let path = selected.as_path().ok_or_else(|| {
-        CoreError::new(
-            nexohub_core::ErrorCode::InvalidArgument,
-            "Caminho de exportação inválido.",
-        )
-    })?;
-    let granted = nexohub_core::grant_broker::grant_path(path)?;
+    let granted = nexohub_core::grant_broker::grant_path(&target_path)?;
     let destination = nexohub_core::grant_broker::require_granted(&granted)?;
-    std::fs::write(&destination, request.bytes).map_err(|_| {
-        CoreError::new(
-            nexohub_core::ErrorCode::StorageIo,
-            "Não foi possível salvar o resultado no local escolhido.",
-        )
-    })?;
+    write_launcher_bytes(&destination, &request.bytes)?;
     Ok(Some(destination.to_string_lossy().into_owned()))
 }
 
@@ -272,10 +295,19 @@ fn list_capabilities(
 }
 
 #[tauri::command]
-fn install_capability(
+async fn install_capability(
     request: nexohub_core::capabilities::InstallCapabilityRequest,
 ) -> Result<nexohub_core::capabilities::InstallCapabilityResult, CoreError> {
-    nexohub_core::capabilities::install_capability(request)
+    tauri::async_runtime::spawn_blocking(move || {
+        nexohub_core::capabilities::install_capability(request)
+    })
+    .await
+    .map_err(|_| {
+        CoreError::new(
+            nexohub_core::ErrorCode::CapabilityInstallationFailed,
+            "Falha interna ao aguardar a instalação do recurso.",
+        )
+    })?
 }
 
 #[tauri::command]
@@ -320,19 +352,16 @@ struct PickDocumentFileResult {
     mime_type: String,
 }
 
-/// Restringe o diretório inicial do diálogo nativo a um caminho local já concedido,
-/// impedindo resolução prévia de UNC/SMB ou device paths pelo shell do sistema.
-fn safe_dialog_default_dir(raw: &str) -> Option<std::path::PathBuf> {
-    let trimmed = raw.trim();
-    if trimmed.is_empty()
-        || trimmed.starts_with("\\\\")
+fn is_unsafe_local_path_raw(trimmed: &str) -> bool {
+    trimmed.is_empty()
+        || trimmed.starts_with(r"\\")
         || trimmed.starts_with("//")
         || trimmed.contains("://")
-    {
-        return None;
-    }
-    let path = std::path::Path::new(trimmed);
-    if !nexohub_core::grant_broker::is_granted(path) {
+        || trimmed.to_ascii_uppercase().starts_with(r"UNC\")
+}
+
+fn canonicalize_local_dir(path: &std::path::Path) -> Option<std::path::PathBuf> {
+    if !path.is_dir() {
         return None;
     }
     let canonical = std::fs::canonicalize(path).ok()?;
@@ -340,7 +369,7 @@ fn safe_dialog_default_dir(raw: &str) -> Option<std::path::PathBuf> {
     let normalized = raw_canonical
         .strip_prefix(r"\\?\")
         .unwrap_or(&raw_canonical);
-    if normalized.starts_with(r"\\") || normalized.starts_with(r"UNC\") {
+    if normalized.starts_with(r"\\") || normalized.to_ascii_uppercase().starts_with(r"UNC\") {
         return None;
     }
     let clean_path = std::path::PathBuf::from(normalized);
@@ -351,12 +380,72 @@ fn safe_dialog_default_dir(raw: &str) -> Option<std::path::PathBuf> {
     }
 }
 
+/// Restringe o diretório inicial do diálogo nativo a um caminho local já concedido,
+/// impedindo resolução prévia de UNC/SMB ou device paths pelo shell do sistema.
+fn safe_dialog_default_dir(raw: &str) -> Option<std::path::PathBuf> {
+    let trimmed = raw.trim();
+    if is_unsafe_local_path_raw(trimmed) {
+        return None;
+    }
+    let path = std::path::Path::new(trimmed);
+    if !nexohub_core::grant_broker::is_granted(path) {
+        return None;
+    }
+    canonicalize_local_dir(path)
+}
+
+fn resolve_e2e_dialog_dir_from(raw: Option<&std::ffi::OsStr>) -> Option<std::path::PathBuf> {
+    let raw_str = raw?.to_str()?.trim();
+    if is_unsafe_local_path_raw(raw_str) {
+        return None;
+    }
+    canonicalize_local_dir(std::path::Path::new(raw_str))
+}
+
+/// Resolve o diretório opt-in usado exclusivamente em testes E2E automatizados para
+/// contornar diálogos modais nativos mantendo validação de caminho local e `grant_broker`.
+fn resolve_e2e_dialog_dir() -> Option<std::path::PathBuf> {
+    let raw = std::env::var_os("NEXOHUB_E2E_DIALOG_DIR");
+    resolve_e2e_dialog_dir_from(raw.as_deref())
+}
+
+fn normalize_nexohub_project_path(path: &std::path::Path) -> std::path::PathBuf {
+    let has_nexohub_ext = path
+        .extension()
+        .and_then(|e| e.to_str())
+        .is_some_and(|ext| ext.eq_ignore_ascii_case("nexohub"));
+    if has_nexohub_ext {
+        path.to_path_buf()
+    } else {
+        path.join("NexoHub.nexohub")
+    }
+}
+
+fn grant_project_folder_result(
+    target_project_dir: &std::path::Path,
+) -> Result<PickProjectFolderResult, CoreError> {
+    let granted = nexohub_core::grant_broker::grant_path(target_project_dir)?;
+    let name = granted
+        .file_name()
+        .map(|n| n.to_string_lossy().to_string())
+        .unwrap_or_else(|| "Projeto".to_string());
+    Ok(PickProjectFolderResult {
+        path: granted.to_string_lossy().to_string(),
+        name,
+    })
+}
+
 #[tauri::command]
 async fn pick_project_folder(
     app: tauri::AppHandle,
     request: PickProjectFolderRequest,
 ) -> Result<Option<PickProjectFolderResult>, CoreError> {
     use tauri_plugin_dialog::DialogExt;
+    if let Some(e2e_dir) = resolve_e2e_dialog_dir() {
+        return Ok(Some(grant_project_folder_result(
+            &e2e_dir.join("e2e-project.nexohub"),
+        )?));
+    }
     let mut builder = app.dialog().file();
     if let Some(ref default) = request.default_path
         && let Some(safe_dir) = safe_dialog_default_dir(default)
@@ -372,21 +461,8 @@ async fn pick_project_folder(
             )
         })?;
         // Concede somente a subpasta dedicada do projeto (.nexohub), nunca a pasta-pai inteira
-        let target_project_dir = if path_buf.extension().and_then(|e| e.to_str()) == Some("nexohub")
-        {
-            path_buf.to_path_buf()
-        } else {
-            path_buf.join("NexoHub.nexohub")
-        };
-        let granted = nexohub_core::grant_broker::grant_path(&target_project_dir)?;
-        let name = granted
-            .file_name()
-            .map(|n| n.to_string_lossy().to_string())
-            .unwrap_or_else(|| "Projeto".to_string());
-        Ok(Some(PickProjectFolderResult {
-            path: granted.to_string_lossy().to_string(),
-            name,
-        }))
+        let target_project_dir = normalize_nexohub_project_path(path_buf);
+        Ok(Some(grant_project_folder_result(&target_project_dir)?))
     } else {
         Ok(None)
     }
@@ -406,7 +482,10 @@ async fn pick_document_file(
     }
     builder = builder.add_filter(
         "Documentos",
-        &["pdf", "docx", "txt", "md", "png", "jpg", "jpeg"],
+        &[
+            "pdf", "doc", "docx", "xls", "xlsx", "ppt", "pptx", "odt", "ods", "odp", "rtf", "txt",
+            "md", "html", "htm", "png", "jpg", "jpeg", "webp",
+        ],
     );
     let file = builder.blocking_pick_file();
     if let Some(path) = file {
@@ -440,8 +519,10 @@ async fn pick_document_file(
             "odp" => "application/vnd.oasis.opendocument.presentation",
             "txt" => "text/plain",
             "md" => "text/markdown",
+            "html" | "htm" => "text/html",
             "png" => "image/png",
             "jpg" | "jpeg" => "image/jpeg",
+            "webp" => "image/webp",
             _ => "application/octet-stream",
         }
         .to_string();
@@ -468,103 +549,160 @@ fn normalize_path(path: &std::path::Path) -> std::path::PathBuf {
     }
 }
 
-fn auto_configure_local_runtimes(app: &tauri::App) {
-    // 1. LanguageTool Community
-    let mut lt_root = app
-        .path()
-        .resolve("runtime/languagetool", BaseDirectory::Resource)
-        .ok()
-        .filter(|p| p.is_dir());
+fn push_unique_dir(roots: &mut Vec<std::path::PathBuf>, candidate: std::path::PathBuf) {
+    let normalized = normalize_path(&candidate);
+    if !roots.contains(&normalized) {
+        roots.push(normalized);
+    }
+}
 
-    if lt_root.is_none() {
-        let candidates = [
-            std::path::Path::new("runtime/languagetool"),
-            std::path::Path::new("../../../runtime/languagetool"),
-            std::path::Path::new("../../runtime/languagetool"),
-        ];
-        for candidate in candidates {
-            if candidate.is_dir() {
-                lt_root = Some(normalize_path(candidate));
-                break;
-            }
+fn collect_search_bases(app: &tauri::App) -> Vec<std::path::PathBuf> {
+    let mut bases = Vec::new();
+    if let Ok(local_data) = app.path().app_local_data_dir() {
+        push_unique_dir(&mut bases, local_data);
+    }
+    if let Ok(resource_dir) = app.path().resolve("", BaseDirectory::Resource) {
+        push_unique_dir(&mut bases, resource_dir);
+    }
+    let exe_dir = std::env::current_exe()
+        .ok()
+        .and_then(|exe| exe.parent().map(std::path::Path::to_path_buf));
+    if let Some(ref dir) = exe_dir {
+        push_unique_dir(&mut bases, dir.clone());
+    }
+    if let Ok(cwd) = std::env::current_dir() {
+        for ancestor in cwd.ancestors().take(5) {
+            push_unique_dir(&mut bases, ancestor.to_path_buf());
         }
     }
-    if let Some(root) = lt_root {
-        nexohub_core::language_tool::configure_installation_root(root);
+    if let Some(ref dir) = exe_dir {
+        for ancestor in dir.ancestors().take(6) {
+            push_unique_dir(&mut bases, ancestor.to_path_buf());
+        }
+    }
+    bases
+}
+
+fn has_lt_jar(dir: &std::path::Path) -> bool {
+    dir.join("languagetool-commandline.jar").is_file()
+        || dir
+            .join("languagetool")
+            .join("languagetool-commandline.jar")
+            .is_file()
+        || dir.join("languagetool-server.jar").is_file()
+        || dir
+            .join("languagetool")
+            .join("languagetool-server.jar")
+            .is_file()
+}
+
+fn has_office_exe(dir: &std::path::Path) -> bool {
+    dir.join("program").join("soffice.exe").is_file()
+        || dir.join("program").join("soffice").is_file()
+        || dir.join("soffice.exe").is_file()
+        || dir.join("soffice").is_file()
+}
+
+fn auto_configure_local_runtimes(app: &tauri::App) {
+    let bases = collect_search_bases(app);
+    let mut runtime_candidates: Vec<std::path::PathBuf> = Vec::new();
+    if let Some(env_rt) = std::env::var_os("NEXOHUB_RUNTIME_DIR")
+        .filter(|v| !v.is_empty())
+        .map(std::path::PathBuf::from)
+    {
+        push_unique_dir(&mut runtime_candidates, env_rt);
+    }
+    if let Ok(res_rt) = app.path().resolve("runtime", BaseDirectory::Resource) {
+        push_unique_dir(&mut runtime_candidates, res_rt);
+    }
+    for base in &bases {
+        push_unique_dir(&mut runtime_candidates, base.join("runtime"));
+    }
+
+    // 0. Raiz de runtime unificada (preferindo diretório existente ou AppLocalData gravável)
+    let resolved_runtime_root = runtime_candidates
+        .iter()
+        .find(|p| p.is_dir())
+        .cloned()
+        .or_else(|| {
+            app.path()
+                .resolve("runtime", BaseDirectory::AppLocalData)
+                .ok()
+        });
+    if let Some(ref rt) = resolved_runtime_root {
+        nexohub_core::capabilities::configure_runtime_root(rt.clone());
+    }
+
+    // 1. LanguageTool Community
+    if let Some(lt_root) = runtime_candidates
+        .iter()
+        .map(|rt| rt.join("languagetool"))
+        .find(|p| has_lt_jar(p))
+        .or_else(|| {
+            runtime_candidates
+                .iter()
+                .map(|rt| rt.join("languagetool"))
+                .find(|p| p.is_dir())
+        })
+    {
+        nexohub_core::language_tool::configure_installation_root(lt_root);
     }
 
     // 2. Modelos de Tradução (CTranslate2)
-    if std::env::var_os("NEXOHUB_TRANSLATION_MODELS_DIR").is_none() {
-        let candidates = [
-            std::path::Path::new("runtime/models"),
-            std::path::Path::new("../../../runtime/models"),
-            std::path::Path::new("../../runtime/models"),
-        ];
-        for candidate in candidates {
-            if candidate.is_dir() {
-                let normalized = normalize_path(candidate);
-                unsafe {
-                    std::env::set_var("NEXOHUB_TRANSLATION_MODELS_DIR", normalized);
-                }
-                break;
-            }
-        }
+    let models_dir = runtime_candidates
+        .iter()
+        .map(|rt| rt.join("models"))
+        .find(|p| p.join("opus-mt-tc-big-en-pt").join("model.bin").is_file())
+        .or_else(|| {
+            runtime_candidates
+                .iter()
+                .map(|rt| rt.join("models"))
+                .find(|p| p.is_dir())
+        })
+        .or_else(|| resolved_runtime_root.as_ref().map(|rt| rt.join("models")));
+    if let Some(dir) = models_dir {
+        nexohub_core::capabilities::configure_models_dir(dir);
     }
 
-    // 3. Executável Python do Ambiente Virtual
-    if std::env::var_os("NEXOHUB_PYTHON_EXECUTABLE").is_none() {
-        let candidates = [
+    // 3. Executável Python e diretório src do sidecar
+    let python_exe = bases.iter().find_map(|base| {
+        [
+            "runtime/python/Scripts/python.exe",
+            "runtime/python/python.exe",
+            "runtime/python/bin/python",
+            "runtime/python/python",
             "engines/python/.venv/Scripts/python.exe",
-            "../../../engines/python/.venv/Scripts/python.exe",
-            "../../engines/python/.venv/Scripts/python.exe",
             "engines/python/.venv/bin/python",
-            "../../../engines/python/.venv/bin/python",
-        ];
-        for candidate in candidates {
-            let path = std::path::Path::new(candidate);
-            if path.is_file() {
-                let normalized = normalize_path(path);
-                nexohub_core::python_engine::configure_python_executable(normalized);
-                break;
-            }
-        }
+        ]
+        .into_iter()
+        .map(|rel| base.join(rel))
+        .find(|p| p.is_file())
+    });
+    if let Some(exe) = python_exe {
+        nexohub_core::python_engine::configure_python_executable(exe);
+    }
+
+    let python_src = bases.iter().find_map(|base| {
+        [
+            "runtime/python/src",
+            "runtime/engines/python/src",
+            "engines/python/src",
+        ]
+        .into_iter()
+        .map(|rel| base.join(rel))
+        .find(|p| p.join("nexohub_document_engine").is_dir())
+    });
+    if let Some(src) = python_src {
+        nexohub_core::python_engine::configure_python_src_dir(src);
     }
 
     // 4. Runtime Office (LibreOffice portátil / Superpoder office.suite)
-    if std::env::var_os("NEXOHUB_OFFICE_DIR").is_none() {
-        let mut office_root = app
-            .path()
-            .resolve("runtime/office", BaseDirectory::Resource)
-            .ok()
-            .filter(|p| {
-                p.join("program").join("soffice.exe").is_file()
-                    || p.join("program").join("soffice").is_file()
-                    || p.join("soffice.exe").is_file()
-                    || p.join("soffice").is_file()
-            });
-
-        if office_root.is_none() {
-            let candidates = [
-                std::path::Path::new("runtime/office"),
-                std::path::Path::new("../../../runtime/office"),
-                std::path::Path::new("../../runtime/office"),
-            ];
-            for candidate in candidates {
-                if candidate.join("program").join("soffice.exe").is_file()
-                    || candidate.join("program").join("soffice").is_file()
-                    || candidate.join("soffice.exe").is_file()
-                    || candidate.join("soffice").is_file()
-                {
-                    office_root = Some(normalize_path(candidate));
-                    break;
-                }
-            }
-        }
-        if let Some(root) = office_root {
-            unsafe {
-                std::env::set_var("NEXOHUB_OFFICE_DIR", root);
-            }
-        }
+    if let Some(office_root) = runtime_candidates
+        .iter()
+        .map(|rt| rt.join("office"))
+        .find(|p| has_office_exe(p))
+    {
+        nexohub_core::office_engine::configure_office_dir(office_root);
     }
 }
 
@@ -622,7 +760,11 @@ pub fn run() {
 
 #[cfg(test)]
 mod export_tests {
-    use super::validate_export_name;
+    use super::{
+        grant_project_folder_result, normalize_nexohub_project_path, resolve_e2e_dialog_dir_from,
+        validate_export_name, write_launcher_bytes,
+    };
+    use std::ffi::OsStr;
 
     #[test]
     fn accepts_supported_export_formats_without_path_components() {
@@ -638,5 +780,71 @@ mod export_tests {
         assert!(validate_export_name("../documento.pdf").is_err());
         assert!(validate_export_name("C:\\documento.pdf").is_err());
         assert!(validate_export_name("documento.exe").is_err());
+    }
+
+    #[test]
+    fn resolves_only_existing_non_unc_local_e2e_dialog_dir() {
+        assert!(resolve_e2e_dialog_dir_from(None).is_none());
+        assert!(resolve_e2e_dialog_dir_from(Some(OsStr::new("   "))).is_none());
+        assert!(
+            resolve_e2e_dialog_dir_from(Some(OsStr::new(r"\\servidor\compartilhado"))).is_none()
+        );
+        assert!(
+            resolve_e2e_dialog_dir_from(Some(OsStr::new("//servidor/compartilhado"))).is_none()
+        );
+        assert!(resolve_e2e_dialog_dir_from(Some(OsStr::new("file:///C:/temp"))).is_none());
+        assert!(resolve_e2e_dialog_dir_from(Some(OsStr::new(r"UNC\servidor\pasta"))).is_none());
+
+        let unique = format!(
+            "nexohub-e2e-dialog-unit-{}",
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        );
+        let root = std::env::temp_dir().join(unique);
+        assert!(resolve_e2e_dialog_dir_from(Some(root.as_os_str())).is_none());
+
+        std::fs::create_dir_all(&root).unwrap();
+        let file_path = root.join("arquivo.txt");
+        std::fs::write(&file_path, b"conteudo").unwrap();
+        assert!(resolve_e2e_dialog_dir_from(Some(file_path.as_os_str())).is_none());
+
+        let resolved = resolve_e2e_dialog_dir_from(Some(root.as_os_str())).unwrap();
+        assert!(resolved.is_dir());
+
+        let project = grant_project_folder_result(&resolved.join("e2e-project.nexohub")).unwrap();
+        assert_eq!(project.name, "e2e-project.nexohub");
+        assert!(nexohub_core::grant_broker::is_granted(&project.path));
+
+        let output_file = resolved.join("exportado.pdf");
+        let granted_out = nexohub_core::grant_broker::grant_path(&output_file).unwrap();
+        write_launcher_bytes(&granted_out, b"%PDF-1.7-v1").unwrap();
+        write_launcher_bytes(&granted_out, b"%PDF-1.7-v2").unwrap();
+        assert_eq!(std::fs::read(&granted_out).unwrap(), b"%PDF-1.7-v2");
+
+        nexohub_core::grant_broker::revoke_path(&project.path);
+        nexohub_core::grant_broker::revoke_path(&granted_out);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn normalizes_nexohub_project_path_case_insensitively() {
+        assert_eq!(
+            normalize_nexohub_project_path(std::path::Path::new("C:\\Projetos\\Caso.nexohub")),
+            std::path::PathBuf::from("C:\\Projetos\\Caso.nexohub")
+        );
+        assert_eq!(
+            normalize_nexohub_project_path(std::path::Path::new("C:\\Projetos\\Caso.NEXOHUB")),
+            std::path::PathBuf::from("C:\\Projetos\\Caso.NEXOHUB")
+        );
+        assert_eq!(
+            normalize_nexohub_project_path(std::path::Path::new("C:\\Projetos\\Caso.NexoHub")),
+            std::path::PathBuf::from("C:\\Projetos\\Caso.NexoHub")
+        );
+        assert_eq!(
+            normalize_nexohub_project_path(std::path::Path::new("C:\\Projetos\\Pasta")),
+            std::path::PathBuf::from("C:\\Projetos\\Pasta").join("NexoHub.nexohub")
+        );
     }
 }

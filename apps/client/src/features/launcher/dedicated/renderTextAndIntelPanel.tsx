@@ -36,6 +36,7 @@ export type TextAndIntelPanelProps = {
   isCloudAuthed: boolean;
   handleExecute: () => Promise<void>;
   handleSaveOutput: () => Promise<void>;
+  onSaveOutput?: (blob: Blob, fileName: string) => Promise<boolean>;
   // Excel
   handleExcelPreviewPageChange: (page: number) => void;
   excelPreviewPage: number;
@@ -214,11 +215,12 @@ export function renderTextAndIntelPanel(p: TextAndIntelPanelProps): React.ReactN
           pageReports={p.ocrPageReports}
           downloadUrl={p.downloadUrl}
           outputFileName={p.outputFileName}
-          onSaveOutput={
+          onSaveResult={
             p.documentCore.saveOutputFile && p.outputBlob
               ? () => void p.handleSaveOutput()
               : undefined
           }
+          onSaveOutput={p.onSaveOutput}
           onCancel={p.onCancelOcr}
         />
       </>
@@ -269,6 +271,7 @@ export function renderTextAndIntelPanel(p: TextAndIntelPanelProps): React.ReactN
         progressStatusMessage={p.reviewProgressStatus}
         accentColor={p.accent}
         outputFileName={`${baseOutName}_revisado.txt`}
+        onSaveOutput={p.onSaveOutput}
       />
     );
   }
@@ -324,6 +327,7 @@ export function renderTextAndIntelPanel(p: TextAndIntelPanelProps): React.ReactN
             `${baseOutName}_${p.translationSourceLang}_para_${p.translationTargetLang}.txt`
           }
           outputBlob={p.outputBlob ?? undefined}
+          onSaveOutput={p.onSaveOutput}
         />
       </>
     );

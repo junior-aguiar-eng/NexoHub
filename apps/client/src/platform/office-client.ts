@@ -1,5 +1,6 @@
 import type { OfficeConversionKind } from "@nexohub/contracts";
 import { ToolRunError } from "@nexohub/tool-sdk";
+import { translate } from "@/i18n";
 import type { DocumentCorePort } from "./document-core";
 
 export const OFFICE_MAX_INPUT_BYTES = 128 * 1024 * 1024;
@@ -72,26 +73,26 @@ export function getOfficeToolMetadata(toolId: string): OfficeToolMetadata | null
 
 export function validateOfficeInputFile(kind: OfficeConversionKind, file: File): void {
   if (file.size === 0) {
-    throw new ToolRunError("INVALID_INPUT", "O arquivo selecionado está vazio.");
+    throw new ToolRunError("INVALID_INPUT", translate("office.errorEmptyFile"));
   }
   if (file.size > OFFICE_MAX_INPUT_BYTES) {
-    throw new ToolRunError(
-      "INVALID_INPUT",
-      "O arquivo ultrapassa o limite de 128 MB para conversão Office.",
-    );
+    throw new ToolRunError("INVALID_INPUT", translate("office.errorMaxSize"));
   }
   const meta = OFFICE_TOOL_METADATA[kind];
   const ext = file.name.split(".").pop()?.toLowerCase() ?? "";
   if (!meta.supportedExtensions.includes(ext)) {
     throw new ToolRunError(
       "INVALID_INPUT",
-      `Formato '.${ext || "?"}' incompatível com esta ferramenta. Formatos aceitos: ${meta.supportedExtensions.map((item) => `.${item}`).join(", ")}.`,
+      translate("office.errorUnsupportedFormat")
+        .replace("{ext}", ext || "?")
+        .replace("{formats}", meta.supportedExtensions.map((item) => `.${item}`).join(", ")),
     );
   }
 }
 
 export function buildOfficeOutputFileName(sourceName: string, ext: "pdf" | "pptx"): string {
-  const baseName = sourceName.replace(/\.[^/.]+$/, "").trim() || "documento";
+  const baseName =
+    sourceName.replace(/\.[^/.]+$/, "").trim() || translate("common.defaultDocumentName");
   return `${baseName}.${ext}`;
 }
 
@@ -107,30 +108,18 @@ function mapOfficeError(error: unknown): ToolRunError {
       : "";
 
   if (code === "CAPABILITY_NOT_FOUND" || raw.includes("CAPABILITY_NOT_FOUND")) {
-    return new ToolRunError(
-      "TOOL_UNAVAILABLE",
-      "Instale o Superpoder Suíte Office (~280 MB) para converter arquivos Office 100% offline neste dispositivo.",
-    );
+    return new ToolRunError("TOOL_UNAVAILABLE", translate("office.errorSuiteMissing"));
   }
   if (code === "SIDECAR_TIMEOUT" || raw.toLowerCase().includes("tempo limite")) {
-    return new ToolRunError(
-      "TIMEOUT",
-      "A conversão Office atingiu o limite de 120 segundos. Tente dividir ou simplificar o arquivo.",
-    );
+    return new ToolRunError("TIMEOUT", translate("office.errorTimeout"));
   }
   if (code === "RESOURCE_LIMIT" || raw.includes("64 MB")) {
-    return new ToolRunError(
-      "INVALID_INPUT",
-      raw || "O arquivo excede os limites de segurança para conversão.",
-    );
+    return new ToolRunError("INVALID_INPUT", raw || translate("office.errorResourceLimit"));
   }
   if (code === "INVALID_ARGUMENT") {
-    return new ToolRunError("INVALID_INPUT", raw || "Arquivo Office ou PDF inválido.");
+    return new ToolRunError("INVALID_INPUT", raw || translate("office.errorInvalidFile"));
   }
-  return new ToolRunError(
-    "EXECUTION_FAILED",
-    raw || "Não foi possível concluir a conversão Office neste arquivo.",
-  );
+  return new ToolRunError("EXECUTION_FAILED", raw || translate("office.errorGeneric"));
 }
 
 export async function convertOfficeWithDocumentCore(
@@ -150,7 +139,7 @@ export async function convertOfficeWithDocumentCore(
     });
     const outputBytes = new Uint8Array(result.bytes);
     if (outputBytes.byteLength === 0) {
-      throw new ToolRunError("EXECUTION_FAILED", "O motor Office retornou um arquivo vazio.");
+      throw new ToolRunError("EXECUTION_FAILED", translate("office.errorEmptyOutput"));
     }
     const blob = new Blob([outputBytes as unknown as BlobPart], {
       type: result.mimeType || meta.outputMimeType,

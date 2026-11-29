@@ -13,20 +13,22 @@ use axum::{
 use error::ApiError;
 use nexohub_core::{
     CoreError, ErrorCode,
+    capabilities::{ListCapabilitiesRequest, list_capabilities},
     commands::{
         CreateProjectRequest, GetDocumentRequest, ImportDocumentBytesRequest,
         ImportDocumentRequest, ListArtifactsRequest, ListDocumentsRequest, OpenProjectRequest,
         ReadArtifactBytesRequest, RecordLauncherResultRequest, compress_pdf, create_project,
-        execute_ocr, extract_information, get_document, import_document_bytes, inspect_docx,
-        list_artifacts, list_documents, list_translation_models, open_project, organize_pdf,
-        read_artifact_bytes, record_launcher_result, translate_text,
+        execute_ocr, extract_information, extract_pdf_images, get_document, import_document_bytes,
+        inspect_docx, list_artifacts, list_documents, list_translation_models, open_project,
+        organize_pdf, read_artifact_bytes, record_launcher_result, resolve_payload_bytes,
+        translate_text,
     },
     language_tool::{ReviewTextRequest, review_text},
+    office_engine::{ConvertOfficeRequest, ConvertOfficeResult, preflight_office_input},
     pdf_tools::{CompressPdfRequest, OrganizePdfRequest},
     python_engine::{
         CreateDocxRequest, ExecuteOcrRequest, ExtractInformationRequest, ExtractPdfImagesRequest,
         InspectDocxRequest, ListTranslationModelsRequest, TranslateTextRequest, create_docx,
-        execute_extract_pdf_images,
     },
 };
 use serde::{Deserialize, Serialize};
@@ -36,6 +38,7 @@ use std::path::PathBuf;
 use std::sync::LazyLock;
 use tokio::sync::Semaphore;
 
+const MAX_HTTP_DOCUMENT_BYTES: usize = 50 * 1024 * 1024;
 static HEAVY_OP_SEMAPHORE: LazyLock<Semaphore> = LazyLock::new(|| Semaphore::new(4));
 
 struct TempGrantGuard(Vec<PathBuf>);
@@ -177,9 +180,17 @@ async fn dispatch_command(command: String, payload: Value) -> Result<Json<Value>
             ).into())
         }
         "import_document_bytes" => {
-            let req: ImportDocumentBytesRequest = serde_json::from_value(payload)
+            let mut req: ImportDocumentBytesRequest = serde_json::from_value(payload)
                 .map_err(|e| CoreError::new(ErrorCode::InvalidArgument, e.to_string()))?;
-            let res = run_blocking(move || import_document_bytes(req)).await?;
+            let res = run_blocking(move || {
+                req.bytes = resolve_payload_bytes(
+                    std::mem::take(&mut req.bytes),
+                    req.bytes_base64.take(),
+                    MAX_HTTP_DOCUMENT_BYTES,
+                )?;
+                import_document_bytes(req)
+            })
+            .await?;
             Ok(Json(serde_json::to_value(res).map_err(|e| {
                 CoreError::new(ErrorCode::InvalidArgument, e.to_string())
             })?))
@@ -233,9 +244,17 @@ async fn dispatch_command(command: String, payload: Value) -> Result<Json<Value>
             })?))
         }
         "record_launcher_result" => {
-            let req: RecordLauncherResultRequest = serde_json::from_value(payload)
+            let mut req: RecordLauncherResultRequest = serde_json::from_value(payload)
                 .map_err(|e| CoreError::new(ErrorCode::InvalidArgument, e.to_string()))?;
-            let res = run_blocking(move || record_launcher_result(req)).await?;
+            let res = run_blocking(move || {
+                req.bytes = resolve_payload_bytes(
+                    std::mem::take(&mut req.bytes),
+                    req.bytes_base64.take(),
+                    MAX_HTTP_DOCUMENT_BYTES,
+                )?;
+                record_launcher_result(req)
+            })
+            .await?;
             Ok(Json(serde_json::to_value(res).map_err(|e| {
                 CoreError::new(ErrorCode::InvalidArgument, e.to_string())
             })?))
@@ -288,10 +307,39 @@ async fn dispatch_command(command: String, payload: Value) -> Result<Json<Value>
                 CoreError::new(ErrorCode::InvalidArgument, e.to_string())
             })?))
         }
-        "execute_extract_pdf_images" => {
+        "extract_pdf_images" | "execute_extract_pdf_images" => {
             let req: ExtractPdfImagesRequest = serde_json::from_value(payload)
                 .map_err(|e| CoreError::new(ErrorCode::InvalidArgument, e.to_string()))?;
-            let res = run_blocking(move || execute_extract_pdf_images(req)).await?;
+            let res = run_blocking(move || extract_pdf_images(req)).await?;
+            Ok(Json(serde_json::to_value(res).map_err(|e| {
+                CoreError::new(ErrorCode::InvalidArgument, e.to_string())
+            })?))
+        }
+        "list_capabilities" => {
+            let req: ListCapabilitiesRequest = serde_json::from_value(payload)
+                .map_err(|e| CoreError::new(ErrorCode::InvalidArgument, e.to_string()))?;
+            let res = run_blocking(move || list_capabilities(req)).await?;
+            Ok(Json(serde_json::to_value(res).map_err(|e| {
+                CoreError::new(ErrorCode::InvalidArgument, e.to_string())
+            })?))
+        }
+        "convert_office_document" => {
+            let req: ConvertOfficeRequest = serde_json::from_value(payload)
+                .map_err(|e| CoreError::new(ErrorCode::InvalidArgument, e.to_string()))?;
+            let res = run_blocking(move || {
+                if req.bytes.len() > MAX_HTTP_DOCUMENT_BYTES {
+                    return Err(CoreError::new(
+                        ErrorCode::ResourceLimit,
+                        "O arquivo excede o limite de 50 MiB do servidor web.",
+                    ));
+                }
+                preflight_office_input(req.kind, &req.file_name, &req.bytes)?;
+                Err::<ConvertOfficeResult, CoreError>(CoreError::new(
+                    ErrorCode::CapabilityNotFound,
+                    "A conversão Office no servidor Web requer o modo Nuvem Opcional habilitado (cloudEnabled=false).",
+                ))
+            })
+            .await?;
             Ok(Json(serde_json::to_value(res).map_err(|e| {
                 CoreError::new(ErrorCode::InvalidArgument, e.to_string())
             })?))
@@ -374,6 +422,7 @@ pub async fn stateless_compress_handler(
             title: "documento.pdf".to_string(),
             mime_type: "application/pdf".to_string(),
             bytes: input.bytes,
+            bytes_base64: None,
         })?;
 
         let res = compress_pdf(CompressPdfRequest {
@@ -464,6 +513,7 @@ pub async fn stateless_ocr_handler(
                 .mime_type
                 .unwrap_or_else(|| "application/pdf".to_string()),
             bytes: input.bytes,
+            bytes_base64: None,
         })?;
 
         let res = execute_ocr(ExecuteOcrRequest {
@@ -514,7 +564,7 @@ pub fn create_app_with_identity(
     let app = Router::new()
         .nest("/api/v1", api_routes)
         .nest("/api/v1/cloud", cloud::routes::router(identity))
-        .layer(DefaultBodyLimit::max(50 * 1024 * 1024))
+        .layer(DefaultBodyLimit::max(70 * 1024 * 1024))
         .layer(
             CorsLayer::new()
                 .allow_origin(Any)
@@ -549,4 +599,216 @@ pub fn create_app_with_identity(
             "NexoHub Server: Rota não encontrada.",
         )
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::create_app;
+    use axum::{
+        body::Body,
+        http::{Request, StatusCode},
+    };
+    use http_body_util::BodyExt;
+    use serde_json::{Value, json};
+    use tower::ServiceExt;
+
+    async fn post_invoke(
+        app: &axum::Router,
+        command: &str,
+        payload: Value,
+        token: Option<&str>,
+    ) -> axum::response::Response {
+        let mut req = Request::builder()
+            .uri(format!("/api/v1/invoke/{command}"))
+            .method("POST")
+            .header("content-type", "application/json");
+        if let Some(t) = token {
+            req = req.header("authorization", format!("Bearer {t}"));
+        }
+        app.clone()
+            .oneshot(req.body(Body::from(payload.to_string())).unwrap())
+            .await
+            .unwrap()
+    }
+
+    fn encode_base64_for_test(data: &[u8]) -> String {
+        const TABLE: &[u8; 64] =
+            b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+        let mut out = String::with_capacity(data.len().div_ceil(3) * 4);
+        for chunk in data.chunks(3) {
+            let b0 = chunk[0] as u32;
+            let b1 = if chunk.len() > 1 { chunk[1] as u32 } else { 0 };
+            let b2 = if chunk.len() > 2 { chunk[2] as u32 } else { 0 };
+            let triple = (b0 << 16) | (b1 << 8) | b2;
+            out.push(TABLE[((triple >> 18) & 0x3F) as usize] as char);
+            out.push(TABLE[((triple >> 12) & 0x3F) as usize] as char);
+            out.push(if chunk.len() > 1 {
+                TABLE[((triple >> 6) & 0x3F) as usize] as char
+            } else {
+                '='
+            });
+            out.push(if chunk.len() > 2 {
+                TABLE[(triple & 0x3F) as usize] as char
+            } else {
+                '='
+            });
+        }
+        out
+    }
+
+    #[tokio::test]
+    async fn invoke_list_capabilities_returns_ok() {
+        let app = create_app(None);
+        let res = post_invoke(&app, "list_capabilities", json!({}), None).await;
+        assert_eq!(res.status(), StatusCode::OK);
+        let body = res.into_body().collect().await.unwrap().to_bytes();
+        let parsed: Value = serde_json::from_slice(&body).unwrap();
+        assert!(parsed["capabilities"].is_array());
+        assert!(!parsed["capabilities"].as_array().unwrap().is_empty());
+    }
+
+    #[tokio::test]
+    async fn invoke_extract_pdf_images_routes_and_validates_payload() {
+        let app = create_app(None);
+        let res = post_invoke(&app, "extract_pdf_images", json!({}), None).await;
+        assert_eq!(res.status(), StatusCode::BAD_REQUEST);
+        let body = res.into_body().collect().await.unwrap().to_bytes();
+        let parsed: Value = serde_json::from_slice(&body).unwrap();
+        assert_eq!(parsed["code"], "INVALID_ARGUMENT");
+        assert!(
+            !parsed["message"]
+                .as_str()
+                .unwrap_or_default()
+                .contains("Comando desconhecido")
+        );
+    }
+
+    #[tokio::test]
+    async fn invoke_convert_office_document_returns_capability_not_found() {
+        let app = create_app(None);
+        let res = post_invoke(
+            &app,
+            "convert_office_document",
+            json!({
+                "kind": "word-to-pdf",
+                "fileName": "documento.rtf",
+                "bytes": b"{\\rtf1 teste}".to_vec()
+            }),
+            None,
+        )
+        .await;
+        assert_eq!(res.status(), StatusCode::SERVICE_UNAVAILABLE);
+        let body = res.into_body().collect().await.unwrap().to_bytes();
+        let parsed: Value = serde_json::from_slice(&body).unwrap();
+        assert_eq!(parsed["code"], "CAPABILITY_NOT_FOUND");
+    }
+
+    #[tokio::test]
+    async fn invoke_import_document_bytes_accepts_18mib_base64_and_rejects_over_50mib() {
+        let app = create_app(None);
+        let session_res = post_invoke(&app, "pick_project_folder", json!({}), None).await;
+        assert_eq!(session_res.status(), StatusCode::OK);
+        let token = session_res
+            .headers()
+            .get("x-nexohub-session")
+            .unwrap()
+            .to_str()
+            .unwrap()
+            .to_owned();
+        let session_body = session_res.into_body().collect().await.unwrap().to_bytes();
+        let folder: Value = serde_json::from_slice(&session_body).unwrap();
+        let project_path = folder["path"].as_str().unwrap().to_owned();
+
+        let create_res = post_invoke(
+            &app,
+            "create_project",
+            json!({ "projectPath": project_path, "name": "Projeto Base64" }),
+            Some(&token),
+        )
+        .await;
+        assert_eq!(create_res.status(), StatusCode::OK);
+
+        let mut bytes_18mib = vec![b'A'; 18 * 1024 * 1024];
+        bytes_18mib[..5].copy_from_slice(b"%PDF-");
+        let b64_18mib = encode_base64_for_test(&bytes_18mib);
+        let ok_res = post_invoke(
+            &app,
+            "import_document_bytes",
+            json!({
+                "projectPath": project_path,
+                "title": "grande_18mib.pdf",
+                "mimeType": "application/pdf",
+                "bytesBase64": b64_18mib
+            }),
+            Some(&token),
+        )
+        .await;
+        assert_eq!(ok_res.status(), StatusCode::OK);
+        let ok_body = ok_res.into_body().collect().await.unwrap().to_bytes();
+        let imported: Value = serde_json::from_slice(&ok_body).unwrap();
+        assert_eq!(imported["artifact"]["size"], 18 * 1024 * 1024);
+
+        let bytes_over_50mib = vec![b'B'; 50 * 1024 * 1024 + 1];
+        let b64_over_50mib = encode_base64_for_test(&bytes_over_50mib);
+        let too_large_res = post_invoke(
+            &app,
+            "import_document_bytes",
+            json!({
+                "projectPath": project_path,
+                "title": "excede_50mib.bin",
+                "mimeType": "application/octet-stream",
+                "bytesBase64": b64_over_50mib
+            }),
+            Some(&token),
+        )
+        .await;
+        assert_eq!(too_large_res.status(), StatusCode::PAYLOAD_TOO_LARGE);
+        let err_body = too_large_res
+            .into_body()
+            .collect()
+            .await
+            .unwrap()
+            .to_bytes();
+        let err_json: Value = serde_json::from_slice(&err_body).unwrap();
+        assert_eq!(err_json["code"], "RESOURCE_LIMIT");
+
+        let invalid_b64_res = post_invoke(
+            &app,
+            "import_document_bytes",
+            json!({
+                "projectPath": project_path,
+                "title": "invalido.txt",
+                "mimeType": "text/plain",
+                "bytesBase64": "SGVs*G8="
+            }),
+            Some(&token),
+        )
+        .await;
+        assert_eq!(invalid_b64_res.status(), StatusCode::BAD_REQUEST);
+        let invalid_body = invalid_b64_res
+            .into_body()
+            .collect()
+            .await
+            .unwrap()
+            .to_bytes();
+        let invalid_json: Value = serde_json::from_slice(&invalid_body).unwrap();
+        assert_eq!(invalid_json["code"], "INVALID_ARGUMENT");
+
+        let record_res = post_invoke(
+            &app,
+            "record_launcher_result",
+            json!({
+                "projectPath": project_path,
+                "documentId": imported["document"]["id"],
+                "inputArtifactIds": [imported["artifact"]["id"]],
+                "toolId": "pdf-rotate",
+                "mimeType": "application/pdf",
+                "bytesBase64": encode_base64_for_test(b"%PDF-1.7 rotated"),
+                "parameters": { "degrees": 90 }
+            }),
+            Some(&token),
+        )
+        .await;
+        assert_eq!(record_res.status(), StatusCode::OK);
+    }
 }

@@ -6,12 +6,12 @@ use std::path::{Path, PathBuf};
 use uuid::Uuid;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum AtomicWriteOutcome {
+pub enum AtomicWriteOutcome {
     Published,
     DestinationExists,
 }
 
-pub(crate) fn write_atomic(
+pub fn write_atomic(
     destination: &Path,
     writer: impl FnOnce(&mut File) -> io::Result<()>,
 ) -> io::Result<AtomicWriteOutcome> {

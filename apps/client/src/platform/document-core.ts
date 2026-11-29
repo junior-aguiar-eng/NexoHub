@@ -59,6 +59,7 @@ export class UnavailableDocumentCorePort implements DocumentCorePort {
 
 let browserPortSingleton: BrowserDocumentCorePort | null = null;
 let httpPortSingleton: HttpDocumentCorePort | null = null;
+let tauriPortSingleton: TauriDocumentCorePort | null = null;
 
 export function isTauriEnvironment(): boolean {
   return (
@@ -81,7 +82,10 @@ export function createDocumentCorePort(
   httpBaseUrl?: string,
 ): DocumentCorePort {
   if (forceMode === "tauri" || (!forceMode && isTauriEnvironment())) {
-    return new TauriDocumentCorePort();
+    if (!tauriPortSingleton) {
+      tauriPortSingleton = new TauriDocumentCorePort();
+    }
+    return tauriPortSingleton;
   }
   if (forceMode === "http" || (!forceMode && isHttpBackendConfigured())) {
     if (!httpPortSingleton || httpBaseUrl) {

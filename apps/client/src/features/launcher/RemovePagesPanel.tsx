@@ -96,8 +96,9 @@ export function RemovePagesPanel({
               </p>
             )}
             <p className="text-xs text-text-tertiary">
-              {totalPages} {totalPages === 1 ? "página" : "páginas"} •{" "}
-              {(fileSizeBytes / (1024 * 1024)).toFixed(2)} MB
+              {totalPages}{" "}
+              {totalPages === 1 ? translate("common.pageSingular") : translate("common.pagePlural")}{" "}
+              • {(fileSizeBytes / (1024 * 1024)).toFixed(2)} MB
             </p>
           </div>
         </div>
@@ -223,7 +224,7 @@ export function RemovePagesPanel({
                     isMarked ? "bg-red-500 text-white" : "bg-surface-secondary text-text-secondary"
                   }`}
                 >
-                  Pág. {pageNum}
+                  {translate("common.pageShort").replace("{page}", String(pageNum))}
                 </span>
 
                 <div
@@ -243,7 +244,7 @@ export function RemovePagesPanel({
                   src={pageThumbnails[i]}
                   pageNumber={pageNum}
                   onRequest={onPreviewPageChange}
-                  alt={`Miniatura da página ${pageNum}`}
+                  alt={translate("common.pageThumbnailAlt").replace("{page}", String(pageNum))}
                   className={`w-full h-full object-contain transition-opacity duration-200 ${
                     isMarked ? "opacity-30 grayscale" : "opacity-100"
                   }`}
@@ -256,7 +257,7 @@ export function RemovePagesPanel({
                       <Trash2 className="w-4 h-4" />
                     </div>
                     <span className="text-[10px] font-bold text-red-600 dark:text-red-300 mt-1 uppercase tracking-wider bg-white/90 dark:bg-black/90 px-2 py-0.5 rounded">
-                      Remover
+                      {translate("removePages.badge")}
                     </span>
                   </div>
                 )}

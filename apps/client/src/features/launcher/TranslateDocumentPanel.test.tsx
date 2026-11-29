@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { TranslateDocumentPanel } from "./TranslateDocumentPanel";
 
@@ -23,6 +23,23 @@ describe("carregamento e resultado do tradutor", () => {
     render(<TranslateDocumentPanel {...props} outputBlob={new Blob(["Texto anterior"])} />);
     fireEvent.click(screen.getByRole("button", { name: "Baixar .txt" }));
     expect(await (create.mock.calls[0][0] as Blob).text()).toBe("Texto editado");
+  });
+
+  it("delega para onSaveOutput e mantém texto traduzido quando usuário cancela", async () => {
+    const onSaveOutput = vi.fn().mockResolvedValue(false);
+    render(
+      <TranslateDocumentPanel
+        {...props}
+        outputFileName="minuta_en_para_pt.txt"
+        onSaveOutput={onSaveOutput}
+      />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Baixar .txt" }));
+    await waitFor(() => expect(onSaveOutput).toHaveBeenCalledOnce());
+    expect(await onSaveOutput.mock.calls[0]?.[0].text()).toBe("Texto editado");
+    expect(onSaveOutput.mock.calls[0]?.[1]).toBe("minuta_en_para_pt.txt");
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    expect(screen.getByRole("textbox")).toHaveValue("Texto editado");
   });
   it("distingue inicialização de download e permite cancelar", () => {
     const onCancel = vi.fn();

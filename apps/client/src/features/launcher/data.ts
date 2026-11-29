@@ -37,21 +37,21 @@ import {
 import type { LauncherTool, Suite } from "./model";
 
 export const pdfSuites: readonly Suite[] = [
-  { id: "overview", labelKey: "suite.all", ariaLabel: "Todas" },
-  { id: "organize", labelKey: "suite.organize", ariaLabel: "Organizar PDF" },
+  { id: "overview", labelKey: "suite.all" },
+  { id: "organize", labelKey: "suite.organize" },
   { id: "edit", labelKey: "suite.editPdf" },
-  { id: "optimize", labelKey: "suite.optimize", ariaLabel: "Otimizar PDF" },
-  { id: "convert", labelKey: "suite.convert", ariaLabel: "Converter PDF" },
-  { id: "text", labelKey: "suite.text", ariaLabel: "Texto e OCR" },
-  { id: "security", labelKey: "suite.security", ariaLabel: "Segurança" },
+  { id: "optimize", labelKey: "suite.optimize" },
+  { id: "convert", labelKey: "suite.convert" },
+  { id: "text", labelKey: "suite.text" },
+  { id: "security", labelKey: "suite.security" },
 ];
 
 export const imageSuites: readonly Suite[] = [
-  { id: "overview", labelKey: "suite.all", ariaLabel: "Todas" },
-  { id: "img-optimize", labelKey: "suite.imgOptimize", ariaLabel: "Otimizar" },
-  { id: "img-edit", labelKey: "suite.imgEdit", ariaLabel: "Editar" },
-  { id: "img-convert", labelKey: "suite.imgConvert", ariaLabel: "Converter" },
-  { id: "img-security", labelKey: "suite.imgSecurity", ariaLabel: "Marca d'água" },
+  { id: "overview", labelKey: "suite.all" },
+  { id: "img-optimize", labelKey: "suite.imgOptimize" },
+  { id: "img-edit", labelKey: "suite.imgEdit" },
+  { id: "img-convert", labelKey: "suite.imgConvert" },
+  { id: "img-security", labelKey: "suite.imgSecurity" },
 ];
 
 export const suites: readonly Suite[] = pdfSuites;
@@ -401,6 +401,7 @@ const presentation = {
 } as const;
 
 import type { CapabilityProvider } from "@nexohub/tool-sdk";
+import { translate } from "@/i18n";
 import type { DocumentCorePort } from "@/platform/document-core";
 import { browserSupportedToolIds } from "@/platform/tool-availability";
 
@@ -411,7 +412,7 @@ export function createDynamicCapabilitiesProvider(
   return {
     get: () => ({
       available: supportedToolIds.has(toolId),
-      reason: "Ferramenta indisponível nesta plataforma.",
+      reason: translate("tools.unavailable.platform"),
     }),
   };
 }

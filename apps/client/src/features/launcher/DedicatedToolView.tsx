@@ -68,6 +68,7 @@ import type {
   PdfADiagnosticReport,
   PdfAFontStrategy,
 } from "@/platform/pdfa-converter";
+import { saveOrDownloadBlob } from "@/platform/save-output";
 import type { ScannedPageItem } from "@/platform/scan-to-pdf-engine";
 import { isOfficeToolId } from "@/platform/tool-availability";
 import { registerToolNavigationGuard } from "@/platform/tool-navigation-guard";
@@ -113,6 +114,7 @@ type DedicatedToolViewProps = {
   documentCore: DocumentCorePort;
   onBack: () => void;
   onOpenTool?: (toolId: string, files?: File[]) => void;
+  onNavigateToTool?: (toolId: "pdf-sign" | "pdf-compress" | "pdf-organize") => void;
   initialFiles?: File[];
   onOperationComplete?: (op: {
     documentName: string;
@@ -135,6 +137,7 @@ export function DedicatedToolView({
   documentCore,
   onBack,
   onOpenTool,
+  onNavigateToTool,
   initialFiles,
   onOperationComplete,
 }: DedicatedToolViewProps) {
@@ -481,11 +484,17 @@ export function DedicatedToolView({
 
   // Estados de Comparação de Documentos
   const [doc1Text, setDoc1Text] = useState<string>("");
-  const [doc1Name, setDoc1Name] = useState<string>("Documento 1 (Original)");
+  const [doc1Name, setDoc1Name] = useState<string>(() =>
+    translate("workspace.compare.defaultDoc1Name"),
+  );
   const [doc2Text, setDoc2Text] = useState<string>("");
-  const [doc2Name, setDoc2Name] = useState<string>("Documento 2 (Alterado)");
+  const [doc2Name, setDoc2Name] = useState<string>(() =>
+    translate("workspace.compare.defaultDoc2Name"),
+  );
   const [doc3Text, setDoc3Text] = useState<string>("");
-  const [doc3Name, setDoc3Name] = useState<string>("Documento 3 (Versão B)");
+  const [doc3Name, setDoc3Name] = useState<string>(() =>
+    translate("workspace.compare.defaultDoc3Name"),
+  );
   const [showDoc3, setShowDoc3] = useState<boolean>(false);
   const [comparePair, setComparePair] = useState<"1-2" | "1-3">("1-2");
   const compareRightText = showDoc3 && comparePair === "1-3" ? doc3Text : doc2Text;
@@ -493,6 +502,7 @@ export function DedicatedToolView({
 
   // Resultado de Execução
   const [downloadUrl, setDownloadUrl] = useState<string | null>(null);
+  const [completedStayInWorkspace, setCompletedStayInWorkspace] = useState(false);
   const [imageResults, setImageResults] = useState<readonly ImageResultItem[]>([]);
   const [outputBlob, setOutputBlob] = useState<Blob | null>(null);
   const [outputFileName, setOutputFileName] = useState<string>("");
@@ -751,6 +761,39 @@ export function DedicatedToolView({
     [downloadUrl],
   );
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies: qualquer alteração de entrada ou opções invalida a conclusão anterior no workspace.
+  useEffect(() => {
+    setCompletedStayInWorkspace(false);
+  }, [
+    files,
+    tool.id,
+    directText,
+    doc1Text,
+    doc2Text,
+    doc3Text,
+    inputTab,
+    pdfSummarizeMode,
+    pdfaConformance,
+    pdfaFontStrategy,
+    pdfaAllowDiscardSignatures,
+    pdfToWordPreserveTables,
+    pdfToWordExtractImages,
+    pdfToWordRunOcrIfScanned,
+    ocrLanguage,
+    ocrEnhanceContrast,
+    ocrOutputMode,
+    markdownReadingOrder,
+    markdownDetectHeadings,
+    markdownDetectTables,
+    markdownIncludePageBreaks,
+    extractImageScope,
+    extractImagePagesText,
+    ignoreSmallImages,
+    translationSourceLang,
+    translationTargetLang,
+    translationPreservedNames,
+  ]);
+
   const hasPendingSession =
     files.length > 0 ||
     Boolean(directText || doc1Text || doc2Text || htmlCodeContent) ||
@@ -759,6 +802,7 @@ export function DedicatedToolView({
     if (
       !hasPendingSession ||
       status === "success" ||
+      completedStayInWorkspace ||
       tool.id === "pdf-edit" ||
       tool.id === "pdf-compare"
     )
@@ -768,7 +812,7 @@ export function DedicatedToolView({
         (reason !== "zone" && tool.manifest.category !== "image") ||
         window.confirm(translate("imageProcessing.leaveConfirm")),
     );
-  }, [hasPendingSession, status, tool.id, tool.manifest.category]);
+  }, [hasPendingSession, status, completedStayInWorkspace, tool.id, tool.manifest.category]);
   const isImageTool = tool.id === "images-to-pdf" || tool.manifest.category === "image";
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const imageUploadButtonRef = useRef<HTMLButtonElement | null>(null);
@@ -911,6 +955,7 @@ export function DedicatedToolView({
 
   const invalidateReviewResult = useCallback(() => {
     reviewRunGeneration.current++;
+    setCompletedStayInWorkspace(false);
     setStatus("idle");
     setProgress(0);
     setReviewProgressStatus("");
@@ -1023,7 +1068,7 @@ export function DedicatedToolView({
           // Renderiza miniaturas compartilhando a mesma instância de parsing
           const isGridTool =
             tool.id === "pdf-organize" ||
-            tool.id === "pdf-extract" ||
+            tool.id === "pdf-split" ||
             tool.id === "pdf-remove-pages" ||
             tool.id === "pdf-extract-pages";
           const maxGrid = isGridTool ? Math.min(count, 48) : 0;
@@ -1057,7 +1102,9 @@ export function DedicatedToolView({
           const thumbLast =
             count > 1
               ? isGridTool
-                ? renderedThumbs[Math.min(count, maxGrid) - 1] || thumb1
+                ? count > maxGrid
+                  ? ""
+                  : renderedThumbs[count - 1] || thumb1
                 : renderedThumbs[1] || thumb1
               : thumb1;
 
@@ -1210,53 +1257,79 @@ export function DedicatedToolView({
     }
   }, [files, tool.id]);
 
+  const prevCompareFilesRef = useRef<File[]>([]);
+
   // Se o usuário carregar arquivos no comparador de texto
   useEffect(() => {
+    if (tool.id !== "text-compare") {
+      prevCompareFilesRef.current = [];
+      return;
+    }
+    let cancelled = false;
+    const prevFiles = prevCompareFilesRef.current;
+    prevCompareFilesRef.current = files;
+
+    if (prevFiles[0] && !files[0]) {
+      setDoc1Text("");
+      setDoc1Name(translate("workspace.compare.defaultDoc1Name"));
+    }
+    if (prevFiles[1] && !files[1]) {
+      setDoc2Text("");
+      setDoc2Name(translate("workspace.compare.defaultDoc2Name"));
+    }
+    if (prevFiles[2] && !files[2]) {
+      setDoc3Text("");
+      setDoc3Name(translate("workspace.compare.defaultDoc3Name"));
+      setShowDoc3(false);
+      setComparePair("1-2");
+    }
+
     async function loadCompareTexts() {
-      if (tool.id === "text-compare") {
-        if (files.length > 0 && files[0]) {
-          try {
-            const t1 = await readDocumentText(files[0]);
-            setDoc1Text(t1);
-            setDoc1Name(files[0].name);
-          } catch (error) {
-            setErrorMessage(
-              error instanceof ToolRunError
-                ? error.message
-                : translate("dedicated.errorProcessing"),
-            );
-          }
+      if (files[0]) {
+        try {
+          const t1 = await readDocumentText(files[0]);
+          if (cancelled) return;
+          setDoc1Text(t1);
+          setDoc1Name(files[0].name);
+        } catch (error) {
+          if (cancelled) return;
+          setErrorMessage(
+            error instanceof ToolRunError ? error.message : translate("dedicated.errorProcessing"),
+          );
         }
-        if (files.length > 1 && files[1]) {
-          try {
-            const t2 = await readDocumentText(files[1]);
-            setDoc2Text(t2);
-            setDoc2Name(files[1].name);
-          } catch (error) {
-            setErrorMessage(
-              error instanceof ToolRunError
-                ? error.message
-                : translate("dedicated.errorProcessing"),
-            );
-          }
+      }
+      if (files[1]) {
+        try {
+          const t2 = await readDocumentText(files[1]);
+          if (cancelled) return;
+          setDoc2Text(t2);
+          setDoc2Name(files[1].name);
+        } catch (error) {
+          if (cancelled) return;
+          setErrorMessage(
+            error instanceof ToolRunError ? error.message : translate("dedicated.errorProcessing"),
+          );
         }
-        if (files.length > 2 && files[2]) {
-          try {
-            const t3 = await readDocumentText(files[2]);
-            setDoc3Text(t3);
-            setDoc3Name(files[2].name);
-            setShowDoc3(true);
-          } catch (error) {
-            setErrorMessage(
-              error instanceof ToolRunError
-                ? error.message
-                : translate("dedicated.errorProcessing"),
-            );
-          }
+      }
+      if (files[2]) {
+        try {
+          const t3 = await readDocumentText(files[2]);
+          if (cancelled) return;
+          setDoc3Text(t3);
+          setDoc3Name(files[2].name);
+          setShowDoc3(true);
+        } catch (error) {
+          if (cancelled) return;
+          setErrorMessage(
+            error instanceof ToolRunError ? error.message : translate("dedicated.errorProcessing"),
+          );
         }
       }
     }
-    loadCompareTexts();
+    void loadCompareTexts();
+    return () => {
+      cancelled = true;
+    };
   }, [files, tool.id]);
 
   function handleDragOver(e: DragEvent<HTMLElement>) {
@@ -1440,6 +1513,7 @@ export function DedicatedToolView({
   }
 
   function clearTranslationResult() {
+    setCompletedStayInWorkspace(false);
     setTranslatedText("");
     setOutputBlob(null);
     setDownloadUrl(null);
@@ -1465,6 +1539,7 @@ export function DedicatedToolView({
       (!excelPreviewReady || isAnalyzingExcel || excelPreviewError || excelSelection.error)
     )
       return;
+    setCompletedStayInWorkspace(false);
     const repairRun = tool.id === "pdf-repair" ? new AbortController() : undefined;
     if (repairRun) {
       repairController.current?.abort();
@@ -1488,6 +1563,7 @@ export function DedicatedToolView({
       pdfSummarizeController.current?.abort();
       pdfSummarizeController.current = summarizeRun;
       setPdfSummarizeProgress(null);
+      setPdfSummaryResult(null);
       setPdfSummarizeErrorCode(null);
       setDownloadUrl(null);
       setOutputBlob(null);
@@ -1680,7 +1756,12 @@ export function DedicatedToolView({
         imageWatermarkOpacity,
         imageWatermarkRotation,
         imageWatermarkPosition,
-        firstText: inputTab === "text" ? directText : doc1Text,
+        firstText:
+          tool.id === "text-review"
+            ? reviewedText || (inputTab === "text" ? directText : doc1Text)
+            : inputTab === "text"
+              ? directText
+              : doc1Text,
         secondText: tool.id === "text-compare" ? compareRightText : doc2Text,
         imageOrientation,
         imageMargin,
@@ -1852,9 +1933,10 @@ export function DedicatedToolView({
           originalBytes: totalOriginalBytes,
           compressedBytes: resultSizeBytes,
           savedBytes: totalOriginalBytes - resultSizeBytes,
-          savedPercent: Math.round(
-            ((totalOriginalBytes - resultSizeBytes) / totalOriginalBytes) * 100,
-          ),
+          savedPercent:
+            totalOriginalBytes > 0
+              ? Math.round(((totalOriginalBytes - resultSizeBytes) / totalOriginalBytes) * 100)
+              : 0,
         });
       }
       if (tool.id === "pdf-to-markdown") {
@@ -1928,6 +2010,7 @@ export function DedicatedToolView({
         isOfficeToolId(tool.id);
 
       if (shouldStayInWorkspace) {
+        setCompletedStayInWorkspace(true);
         setStatus("idle");
       } else {
         setStatus("success");
@@ -2044,6 +2127,7 @@ export function DedicatedToolView({
     setPdfToJpgPageRangeText("");
     setPageRangeValid(true);
     setFiles([]);
+    setCompletedStayInWorkspace(false);
     setInputTab(tool.id === "text-review" || tool.id === "text-translate" ? "text" : "upload");
     setStatus("idle");
     setErrorMessage(null);
@@ -2051,6 +2135,14 @@ export function DedicatedToolView({
     setDownloadUrl(null);
     setOutputBlob(null);
     setDirectText("");
+    setDoc1Text("");
+    setDoc1Name(translate("workspace.compare.defaultDoc1Name"));
+    setDoc2Text("");
+    setDoc2Name(translate("workspace.compare.defaultDoc2Name"));
+    setDoc3Text("");
+    setDoc3Name(translate("workspace.compare.defaultDoc3Name"));
+    setShowDoc3(false);
+    setComparePair("1-2");
     setRecognizedOcrText("");
     setTranslatedText("");
     setReviewedText("");
@@ -2072,6 +2164,10 @@ export function DedicatedToolView({
     } catch {
       setErrorMessage(translate("dedicated.errorSaving"));
     }
+  }
+
+  function handleSavePanelOutput(blob: Blob, fileName: string): Promise<boolean> {
+    return saveOrDownloadBlob(documentCore.saveOutputFile?.bind(documentCore), blob, fileName);
   }
 
   // Título do Botão Principal estilo iLovePDF
@@ -2102,6 +2198,7 @@ export function DedicatedToolView({
       handleExecute,
       handleReset,
       handleSaveOutput,
+      onSaveOutput: handleSavePanelOutput,
       handleRemoveFile,
       handleReorderFiles,
       handleRotateAll,
@@ -2195,12 +2292,16 @@ export function DedicatedToolView({
       toolId: tool.id,
       files,
       fileInputRef,
+      status,
+      errorMessage,
       pdfPageCount,
       firstPageThumb,
       allPageThumbnails,
       previewEpoch,
       handlePreviewPageChange,
       onOpenTool,
+      onNavigateToTool:
+        onNavigateToTool ?? (onOpenTool ? (targetToolId) => onOpenTool(targetToolId) : undefined),
       signaturePlacement,
       setSignaturePlacement,
       signatureImageBytes,
@@ -2271,6 +2372,7 @@ export function DedicatedToolView({
       isCloudAuthed,
       handleExecute,
       handleSaveOutput,
+      onSaveOutput: handleSavePanelOutput,
       handleExcelPreviewPageChange,
       excelPreviewPage,
       excelSelection,
@@ -2314,6 +2416,7 @@ export function DedicatedToolView({
       ocrPageReports,
       ocrController,
       onInvalidateOcrOutput: () => {
+        setCompletedStayInWorkspace(false);
         setDownloadUrl(null);
         setOutputBlob(null);
       },
@@ -2713,7 +2816,7 @@ export function DedicatedToolView({
         )}
 
         <section
-          aria-label="Área para soltar arquivos"
+          aria-label={translate("dedicated.dropzoneAria")}
           className={`ilovepdf-upload-dropzone ${isDragging ? "ilovepdf-upload-dropzone--active" : ""}`}
           onDragOver={handleDragOver}
           onDragLeave={handleDragLeave}
@@ -2729,7 +2832,7 @@ export function DedicatedToolView({
             <Upload size={24} />
             <span>
               {isTextTool
-                ? "Selecionar arquivo de texto"
+                ? translate("dedicated.selectTextFile")
                 : isImageTool || tool.manifest.category === "image"
                   ? translate("dedicated.selectImages")
                   : translate(
@@ -2854,6 +2957,7 @@ export function DedicatedToolView({
           onGoToOcr={onOpenTool ? () => onOpenTool("pdf-ocr", files) : undefined}
           onReset={handleReset}
           onBack={onBack}
+          onSaveOutput={handleSavePanelOutput}
         />
       </>
     );
@@ -2923,7 +3027,7 @@ export function DedicatedToolView({
                       htmlFor="dedicated-tool-direct-textarea"
                       className="dedicated-tool-label"
                     >
-                      Conteúdo do Documento:
+                      {translate("workspace.text.documentContentLabel")}
                     </label>
                     <button
                       type="button"
@@ -2945,12 +3049,16 @@ export function DedicatedToolView({
                       }
                       setDirectText(e.target.value);
                     }}
-                    placeholder="Digite ou cole o texto do documento aqui para processamento imediato..."
+                    placeholder={translate("workspace.text.placeholder")}
                     rows={12}
                   />
                   <div className="dedicated-tool-text-metrics">
-                    {directText.length} caracteres •{" "}
-                    {directText.trim() ? directText.trim().split(/\s+/).length : 0} palavras
+                    {translate("workspace.text.metrics")
+                      .replace("{chars}", String(directText.length))
+                      .replace(
+                        "{words}",
+                        String(directText.trim() ? directText.trim().split(/\s+/).length : 0),
+                      )}
                   </div>
                 </div>
               </div>
@@ -3022,7 +3130,7 @@ export function DedicatedToolView({
               {translate("excel.cancel")}
             </Button>
           )}
-          {errorMessage && (
+          {errorMessage && tool.id !== "pdf-unlock" && (
             <p
               role="alert"
               className="dedicated-tool-error-alert text-xs text-rose-600 dark:text-rose-400 bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-900 px-3 py-1.5 rounded-lg flex items-center gap-1.5 mr-auto"
@@ -3063,7 +3171,12 @@ export function DedicatedToolView({
               <>
                 <Loader2 size={18} className="animate-spin" />
                 <span>
-                  {progress > 0 ? `Processando... ${Math.round(progress)}%` : "Processando..."}
+                  {progress > 0
+                    ? translate("dedicated.processingPercent").replace(
+                        "{percent}",
+                        String(Math.round(progress)),
+                      )
+                    : translate("dedicated.processingShort")}
                 </span>
               </>
             ) : (

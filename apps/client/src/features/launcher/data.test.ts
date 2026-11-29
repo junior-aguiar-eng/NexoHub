@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { HttpDocumentCorePort } from "@/platform/http-document-core";
 import { TauriDocumentCorePort } from "@/platform/tauri-document-core";
+import { buildHttpSupportedToolIds } from "@/platform/tool-availability";
 import { pdfSuites, resolveAllRegisteredTools, resolveLauncherTools } from "./data";
 
 describe("Strict Functional Tools Catalog", () => {
@@ -48,11 +49,21 @@ describe("Strict Functional Tools Catalog", () => {
     ]) {
       expect(ids).toContain(id);
     }
-    expect(ids).toContain("word-to-pdf");
-    expect(ids).toContain("excel-to-pdf");
-    expect(ids).toContain("powerpoint-to-pdf");
+    expect(ids).not.toContain("word-to-pdf");
+    expect(ids).not.toContain("excel-to-pdf");
+    expect(ids).not.toContain("powerpoint-to-pdf");
     expect(ids).not.toContain("pdf-to-powerpoint");
-    expect(ids).toHaveLength(41);
+    expect(ids).toHaveLength(38);
+
+    const cloudIds = resolveLauncherTools([], {
+      supportedToolIds: buildHttpSupportedToolIds({ cloudEnabled: true }),
+      invoke: vi.fn(),
+    }).map((tool) => tool.id);
+    expect(cloudIds).toContain("word-to-pdf");
+    expect(cloudIds).toContain("excel-to-pdf");
+    expect(cloudIds).toContain("powerpoint-to-pdf");
+    expect(cloudIds).not.toContain("pdf-to-powerpoint");
+    expect(cloudIds).toHaveLength(41);
   });
   it("não oferece ferramentas Office ou exclusivas de desktop no navegador offline", () => {
     const tools = resolveLauncherTools();

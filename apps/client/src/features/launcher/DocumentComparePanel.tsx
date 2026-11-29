@@ -134,6 +134,7 @@ export function DocumentComparePanel({
   const fileInputRef1 = useRef<HTMLInputElement | null>(null);
   const fileInputRef2 = useRef<HTMLInputElement | null>(null);
   const fileInputRef3 = useRef<HTMLInputElement | null>(null);
+  const readTokenRef = useRef<{ 1: number; 2: number; 3: number }>({ 1: 0, 2: 0, 3: 0 });
 
   // Calcula o diff real usando a biblioteca de domínio (Doc 1 vs Doc 2)
   const diffResult1to2 = useMemo<TextDiffResult & { error?: string }>(() => {
@@ -206,6 +207,7 @@ export function DocumentComparePanel({
   const hasAnyText = Boolean(doc1Text.trim() || doc2Text.trim() || doc3Text.trim());
 
   async function handleFileSelected(file: File, docIndex: 1 | 2 | 3) {
+    const token = ++readTokenRef.current[docIndex];
     setReadError(null);
     if (docIndex === 1) setIsExtractingDoc1(true);
     if (docIndex === 2) setIsExtractingDoc2(true);
@@ -213,6 +215,7 @@ export function DocumentComparePanel({
 
     try {
       const text = await readDocumentText(file);
+      if (token !== readTokenRef.current[docIndex]) return;
       if (docIndex === 1) {
         onDoc1TextChange?.(text);
         onDoc1NameChange?.(file.name);
@@ -225,14 +228,41 @@ export function DocumentComparePanel({
       }
       setDisplayStyle("diff");
     } catch (err) {
+      if (token !== readTokenRef.current[docIndex]) return;
       setReadError(
         err instanceof ToolRunError ? err.message : translate("dedicated.errorProcessing"),
       );
     } finally {
-      if (docIndex === 1) setIsExtractingDoc1(false);
-      if (docIndex === 2) setIsExtractingDoc2(false);
-      if (docIndex === 3) setIsExtractingDoc3(false);
+      if (token === readTokenRef.current[docIndex]) {
+        if (docIndex === 1) setIsExtractingDoc1(false);
+        if (docIndex === 2) setIsExtractingDoc2(false);
+        if (docIndex === 3) setIsExtractingDoc3(false);
+      }
     }
+  }
+
+  function handleClearDoc(docIndex: 1 | 2 | 3) {
+    readTokenRef.current[docIndex] += 1;
+    setReadError(null);
+    if (docIndex === 1) {
+      setIsExtractingDoc1(false);
+      onDoc1TextChange?.("");
+      onDoc1NameChange?.(translate("workspace.compare.defaultDoc1Name"));
+    } else if (docIndex === 2) {
+      setIsExtractingDoc2(false);
+      onDoc2TextChange?.("");
+      onDoc2NameChange?.(translate("workspace.compare.defaultDoc2Name"));
+    } else {
+      setIsExtractingDoc3(false);
+      onDoc3TextChange?.("");
+      onDoc3NameChange?.(translate("workspace.compare.defaultDoc3Name"));
+    }
+  }
+
+  function handleRemoveDoc3() {
+    handleClearDoc(3);
+    setActiveDiffPair("1-2");
+    onToggleDoc3?.(false);
   }
 
   function handleDropDoc(e: DragEvent<HTMLElement>, docIndex: 1 | 2 | 3) {
@@ -352,7 +382,7 @@ export function DocumentComparePanel({
             <Button
               variant="ghost"
               size="compact"
-              onClick={() => onToggleDoc3?.(false)}
+              onClick={handleRemoveDoc3}
               title={translate("workspace.compare.titleRemoveDoc3")}
             >
               <Trash2 size={14} />
@@ -368,7 +398,7 @@ export function DocumentComparePanel({
                 onClick={() => setActiveDiffPair("1-2")}
                 title={translate("workspace.compare.titleCompare12")}
               >
-                <span>Doc 1 × 2</span>
+                <span>{translate("workspace.compare.pair12")}</span>
               </Button>
               <Button
                 variant={activeDiffPair === "1-3" ? "primary" : "ghost"}
@@ -376,7 +406,7 @@ export function DocumentComparePanel({
                 onClick={() => setActiveDiffPair("1-3")}
                 title={translate("workspace.compare.titleCompare13")}
               >
-                <span>Doc 1 × 3</span>
+                <span>{translate("workspace.compare.pair13")}</span>
               </Button>
             </div>
           )}
@@ -451,7 +481,7 @@ export function DocumentComparePanel({
       <input
         ref={fileInputRef1}
         type="file"
-        accept=".pdf,.txt,.md,.json,.csv,.rtf,.html"
+        accept=".pdf,.txt,.md,.json,.csv,.rtf,.html,.docx"
         style={{ display: "none" }}
         onChange={(e) => {
           const f = e.target.files?.[0];
@@ -462,7 +492,7 @@ export function DocumentComparePanel({
       <input
         ref={fileInputRef2}
         type="file"
-        accept=".pdf,.txt,.md,.json,.csv,.rtf,.html"
+        accept=".pdf,.txt,.md,.json,.csv,.rtf,.html,.docx"
         style={{ display: "none" }}
         onChange={(e) => {
           const f = e.target.files?.[0];
@@ -474,7 +504,7 @@ export function DocumentComparePanel({
         <input
           ref={fileInputRef3}
           type="file"
-          accept=".pdf,.txt,.md,.json,.csv,.rtf,.html"
+          accept=".pdf,.txt,.md,.json,.csv,.rtf,.html,.docx"
           style={{ display: "none" }}
           onChange={(e) => {
             const f = e.target.files?.[0];
@@ -514,7 +544,7 @@ export function DocumentComparePanel({
                     type="button"
                     className="doc-compare-upload-btn"
                     onClick={() => fileInputRef1.current?.click()}
-                    title="Carregar arquivo PDF ou texto"
+                    title={translate("workspace.compare.titleLoadFile")}
                   >
                     {isExtractingDoc1 ? (
                       <Loader2 size={13} className="animate-spin" />
@@ -531,7 +561,7 @@ export function DocumentComparePanel({
                     <button
                       type="button"
                       className="doc-compare-upload-btn"
-                      onClick={() => onDoc1TextChange?.("")}
+                      onClick={() => handleClearDoc(1)}
                       title={translate("workspace.compare.titleClearText")}
                     >
                       {translate("workspace.compare.clear")}
@@ -588,7 +618,7 @@ export function DocumentComparePanel({
                     <button
                       type="button"
                       className="doc-compare-upload-btn"
-                      onClick={() => onDoc2TextChange?.("")}
+                      onClick={() => handleClearDoc(2)}
                       title={translate("workspace.compare.titleClearText")}
                     >
                       {translate("workspace.compare.clear")}
@@ -646,7 +676,7 @@ export function DocumentComparePanel({
                       <button
                         type="button"
                         className="doc-compare-upload-btn"
-                        onClick={() => onDoc3TextChange?.("")}
+                        onClick={() => handleClearDoc(3)}
                         title={translate("workspace.compare.titleClearText")}
                       >
                         {translate("workspace.compare.clear")}

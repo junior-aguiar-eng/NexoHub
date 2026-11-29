@@ -69,10 +69,10 @@ describe("BrowserDocumentCorePort Real Capabilities", () => {
     });
     const port = new BrowserDocumentCorePort();
     const path = "/meus-documentos/pasta-local";
-    port.registerUploadedFile(file);
+    const staged = port.registerUploadedFile(file);
     const imported = await port.invoke("import_document", {
       projectPath: path,
-      sourcePath: file.name,
+      sourcePath: staged.path,
       mimeType: file.type,
     });
     const result = await port.invoke("compress_pdf", {
@@ -92,5 +92,67 @@ describe("BrowserDocumentCorePort Real Capabilities", () => {
       documentId: imported.document.id,
     });
     expect(lineage.edges).toHaveLength(1);
+  });
+
+  it("gera chaves únicas ao registrar dois arquivos com o mesmo nome sem sobrescrever o primeiro", async () => {
+    const port = new BrowserDocumentCorePort();
+    const projectPath = "/meus-documentos/pasta-local";
+    const fileA = new File([new Uint8Array([1, 2, 3, 4])], "doc.pdf", { type: "application/pdf" });
+    const fileB = new File([new Uint8Array([5, 6, 7, 8, 9])], "doc.pdf", {
+      type: "application/pdf",
+    });
+
+    const stagedA = port.registerUploadedFile(fileA);
+    const stagedB = port.registerUploadedFile(fileB);
+    expect(stagedA.path).not.toBe(stagedB.path);
+    expect(stagedA.name).toBe("doc.pdf");
+    expect(stagedB.name).toBe("doc.pdf");
+
+    const importedA = await port.invoke("import_document", {
+      projectPath,
+      sourcePath: stagedA.path,
+      mimeType: stagedA.mimeType,
+    });
+    const importedB = await port.invoke("import_document", {
+      projectPath,
+      sourcePath: stagedB.path,
+      mimeType: stagedB.mimeType,
+    });
+
+    const blobA = port.getArtifactBlob(importedA.artifact.id);
+    const blobB = port.getArtifactBlob(importedB.artifact.id);
+    expect(blobA).not.toBeNull();
+    expect(blobB).not.toBeNull();
+    if (!blobA || !blobB) throw new Error("Blob ausente");
+    expect(new Uint8Array(await blobA.arrayBuffer())).toEqual(new Uint8Array([1, 2, 3, 4]));
+    expect(new Uint8Array(await blobB.arrayBuffer())).toEqual(new Uint8Array([5, 6, 7, 8, 9]));
+    expect(importedA.artifact.hash).not.toBe(importedB.artifact.hash);
+  });
+
+  it("calcula hash SHA-256 hexadecimal real de 64 caracteres em create_text_revision", async () => {
+    const port = new BrowserDocumentCorePort();
+    const projectPath = "/meus-documentos/pasta-local";
+    const file = new File(["Texto inicial"], "nota.txt", { type: "text/plain" });
+    const staged = port.registerUploadedFile(file);
+    const imported = await port.invoke("import_document", {
+      projectPath,
+      sourcePath: staged.path,
+      mimeType: staged.mimeType,
+    });
+
+    const content = "Revisão consolidada NexoHub";
+    const revision = await port.invoke("create_text_revision", {
+      projectPath,
+      documentId: imported.document.id,
+      artifactId: imported.artifact.id,
+      content,
+    });
+
+    expect(revision.artifact.hash).toMatch(/^[0-9a-f]{64}$/);
+    const expectedBuffer = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(content));
+    const expectedHex = Array.from(new Uint8Array(expectedBuffer))
+      .map((b) => b.toString(16).padStart(2, "0"))
+      .join("");
+    expect(revision.artifact.hash).toBe(expectedHex);
   });
 });

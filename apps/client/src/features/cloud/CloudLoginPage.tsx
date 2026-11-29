@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { NexoHubLogoIcon } from "@/components/NexoHubLogoIcon";
 import { translate as t } from "@/i18n";
-import { withAppBase } from "@/platform/app-paths";
+import { handleSpaLinkClick, navigateToAppPath, withAppBase } from "@/platform/app-paths";
 import type { CloudAccountPort } from "@/platform/cloud-account";
 import { parseDesktopBinding } from "@/platform/desktop-handoff";
 import { useCloudAccount } from "./CloudAccountContext";
@@ -78,12 +78,17 @@ export function CloudLoginPage({
   // Entrou pela página web: segue ao aplicativo sem exigir outro clique.
   useEffect(() => {
     if (!signedIn) return;
-    const timer = setTimeout(() => window.location.assign(withAppBase("/pdf")), 1200);
+    const timer = setTimeout(() => navigateToAppPath("/pdf"), 1200);
     return () => clearTimeout(timer);
   }, [signedIn]);
   return (
     <main className="cloud-login">
-      <a className="account-brand" href={withAppBase("/pdf")} aria-label="NexoHub">
+      <a
+        className="account-brand"
+        href={withAppBase("/pdf")}
+        onClick={handleSpaLinkClick("/pdf")}
+        aria-label="NexoHub"
+      >
         <NexoHubLogoIcon />
         <span>NexoHub</span>
       </a>
@@ -124,7 +129,11 @@ export function CloudLoginPage({
         </>
       )}
       {notice && <p role="status">{notice}</p>}
-      {signedIn && <a href={withAppBase("/pdf")}>{t("account.continue")}</a>}
+      {signedIn && (
+        <a href={withAppBase("/pdf")} onClick={handleSpaLinkClick("/pdf")}>
+          {t("account.continue")}
+        </a>
+      )}
     </main>
   );
 }

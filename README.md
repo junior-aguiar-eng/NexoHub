@@ -13,25 +13,24 @@ Estação documental gratuita e local-first para PDFs, textos e imagens, com apl
 [![Segurança e licenças](https://github.com/junior-aguiar-eng/NexoHub/actions/workflows/security.yml/badge.svg?branch=main)](https://github.com/junior-aguiar-eng/NexoHub/actions/workflows/security.yml)
 [![Licença MPL-2.0](https://img.shields.io/badge/Licen%C3%A7a-MPL--2.0-blue.svg)](LICENSE)
 
-> **Estado**: `0.2.7` — versão sincronizada e validada em 16/11/2026. Os limites de cada ferramenta permanecem documentados.
+> **Estado**: `0.2.8` — versão sincronizada e validada em 28/11/2026. Os limites de cada ferramenta permanecem documentados.
 
 ## Usar o NexoHub
 
 - **Web:** [abrir em nexojuris.ia.br/hub/](https://nexojuris.ia.br/hub/).
-- **Windows x64:** [baixar o instalador da versão 0.2.6](https://github.com/junior-aguiar-eng/NexoHub/releases/download/v0.2.6/NexoHub_0.2.6_x64-setup.exe).
+- **Windows x64:** [baixar o instalador da versão 0.2.8](https://github.com/junior-aguiar-eng/NexoHub/releases/download/v0.2.8/NexoHub_0.2.8_x64-setup.exe).
 - **Releases:** [versão mais recente e arquivos de validação](https://github.com/junior-aguiar-eng/NexoHub/releases/latest).
 
 Para usar o aplicativo instalado, não é necessário instalar Node.js, Rust ou Python. O instalador verifica o requisito WebView2. LanguageTool e Java são componentes **opcionais**, baixados separadamente quando escolhidos para a revisão textual local no Windows. O instalador atual não possui assinatura Authenticode.
 
-A release inclui `SHA256SUMS.txt`, o instalador, um ZIP com o build web e o pacote do engine Python, e `VALIDACAO-WINDOWS-0.2.3.json`. O ZIP portátil não é uma distribuição autônoma do aplicativo Windows. Instalação limpa, abertura, atualização da 0.2.2, preservação de documento e desinstalação foram verificadas em Sandbox; a instalação deste ambiente também foi atualizada para 0.2.3. Veja a [validação da release](docs/RELEASE-VALIDATION.md).
+A release inclui `SHA256SUMS.txt`, o instalador e um ZIP portátil com o build web e o pacote do engine Python (conforme `.github/workflows/release.yml`). O ZIP portátil não é uma distribuição autônoma do aplicativo Windows. Instalação limpa, abertura, atualização e desinstalação em versão anterior foram registradas na [validação da release](docs/RELEASE-VALIDATION.md).
 
-## O que mudou na 0.2.6
+## O que mudou na 0.2.8
 
-- **Onda 3 Documental Local:** arquivamento **PDF para PDF/A** (`PDF/A-1b` e `PDF/A-2b` com perfil ICC sRGB e validação estrutural ISO 19005), **Suíte Office bidirecional** (`Word`, `Excel` e `PowerPoint` ↔ `PDF` no Desktop via superpoder `office.suite` isolado ou na web com nuvem híbrida) e **Resumir PDF com IA Local** (`Qwen2.5 0.5B Instruct ONNX` em Web Worker com citações clicáveis `[p. X]`).
-- **Mesas, edição e usabilidade:** Dropzone Global Fullscreen, Encadeamento Contínuo de Ferramentas (Tool Chaining em RAM), edição inline de texto diretamente no palco do Editor PDF, reordenação direta de miniaturas via Pointer Events (`usePointerReorder`), grade visual de miniaturas no Dividir PDF, presets forenses (`Fls. X de Y` e `Fls. X (PJe / Tribunais)`), prévia rápida de HTML e ampliação dos limites operacionais de entrada.
-- **Segurança, hardening e instalador Windows:** aviso expresso sobre bibliotecas opcionais no assistente de instalação Windows (`installer/nexohub.iss`) e 4 ondas de hardening (concessões tipadas de caminhos, escopo estrito `.nexohub`, proteção anti-UNC/symlink, orçamentos de memória/páginas e limites de rotas no `nexohub-server`).
+- **Confiabilidade E2E e Runtime (`F01`–`F25`):** alinhamento completo dos contratos IPC/HTTP (`bytesBase64` até 50 MiB decodificados, normalização MIME e persistência atômica), descoberta determinística de runtimes (`Python`, `LanguageTool` plano/aninhado e `office.suite` com extração ZIP segura), ativação de OCR texto e tradução locais no Desktop, correção geométrica do OCR 2× e fluxo real de `commit()` no Editor PDF, além de correções de estado e exportação via `saveOrDownloadBlob` nas mesas.
+- **Governança, `ADR-022` e i18n `pt-BR`:** formalização do adiamento da superfície `/studio` ([ADR-022](docs/adr/ADR-022-adiamento-superficie-studio.md)) com limpeza de componentes órfãos da UI, migração integral das mensagens da interface para `apps/client/src/i18n/pt-BR.ts` com verificação automática em testes e hardening concorrente de `nexohub-core` e `cloud_identity`.
 
-Detalhes no [changelog](CHANGELOG.md). Na tradução, a preservação dos nomes usa trechos menores e pode afetar capitalização e fluidez ao redor deles; o resultado deve ser revisado.
+Detalhes completos no [changelog](CHANGELOG.md). Na tradução, a preservação dos nomes usa trechos menores e pode afetar capitalização e fluidez ao redor deles; o resultado deve ser revisado.
 
 ## Catálogo: 42 ferramentas implementadas
 

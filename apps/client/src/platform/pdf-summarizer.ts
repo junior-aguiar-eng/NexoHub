@@ -1,4 +1,5 @@
 import { PDFDocument, rgb, StandardFonts } from "pdf-lib";
+import { translate } from "@/i18n";
 import { extractPdfPagesText, type PdfExtractedPage } from "./pdf-engine";
 import {
   type PdfPageChunk,
@@ -77,6 +78,27 @@ export class PdfSummarizeError extends Error {
     super(message, options);
     this.name = "PdfSummarizeError";
     this.code = code;
+  }
+}
+
+export function getSummarizeErrorMessage(code: SummarizeErrorCode): string {
+  switch (code) {
+    case "SUMMARIZE_EMPTY_PDF":
+      return translate("pdfSummarize.errorEmptyPdf");
+    case "SUMMARIZE_INPUT_TOO_LARGE":
+      return translate("pdfSummarize.errorInputTooLarge");
+    case "SUMMARIZE_SCANNED_PDF_NO_TEXT":
+      return translate("pdfSummarize.errorScannedNoText");
+    case "SUMMARIZE_MODEL_UNAVAILABLE":
+      return translate("pdfSummarize.errorModelUnavailable");
+    case "SUMMARIZE_NETWORK_ERROR":
+      return translate("pdfSummarize.errorNetwork");
+    case "SUMMARIZE_DOWNLOAD_TIMEOUT":
+      return translate("pdfSummarize.errorDownloadTimeout");
+    case "SUMMARIZE_CANCELLED":
+      return translate("pdfSummarize.errorCancelled");
+    case "SUMMARIZE_RUNTIME_FAILED":
+      return translate("pdfSummarize.errorRuntime");
   }
 }
 
@@ -199,7 +221,7 @@ export function chunkPagesForSummarization(
   },
 ): ChunkingResult {
   if (pages.length === 0) {
-    throw new PdfSummarizeError("SUMMARIZE_EMPTY_PDF", "O PDF não possui páginas para resumir.");
+    throw new PdfSummarizeError("SUMMARIZE_EMPTY_PDF", translate("pdfSummarize.errorEmptyPdf"));
   }
 
   const totalPages = Math.max(options?.totalPages ?? pages.length, pages.length);
@@ -227,7 +249,7 @@ export function chunkPagesForSummarization(
   if (totalNonWhitespaceChars < minExtractableChars) {
     throw new PdfSummarizeError(
       "SUMMARIZE_SCANNED_PDF_NO_TEXT",
-      "Este PDF parece escaneado ou não contém texto selecionável suficiente para resumo direto.",
+      translate("pdfSummarize.errorScannedNoText"),
     );
   }
 
@@ -258,7 +280,7 @@ export function chunkPagesForSummarization(
       continue;
     }
 
-    const pageHeader = `[Página ${page.pageNumber}]\n${sanitizedPage}`;
+    const pageHeader = `${translate("pdfSummarize.docPageMarker").replace("{page}", String(page.pageNumber))}\n${sanitizedPage}`;
     if (pageHeader.length > chunkTargetChars) {
       if (currentText) {
         pushChunk(currentStartPage, currentEndPage, currentText);
@@ -268,7 +290,11 @@ export function chunkPagesForSummarization(
       while (offset < sanitizedPage.length && rawChunks.length < maxChunks) {
         const end = Math.min(sanitizedPage.length, offset + chunkTargetChars);
         const slice = sanitizedPage.slice(offset, end);
-        pushChunk(page.pageNumber, page.pageNumber, `[Página ${page.pageNumber}]\n${slice}`);
+        pushChunk(
+          page.pageNumber,
+          page.pageNumber,
+          `${translate("pdfSummarize.docPageMarker").replace("{page}", String(page.pageNumber))}\n${slice}`,
+        );
         if (end >= sanitizedPage.length) {
           break;
         }
@@ -309,7 +335,7 @@ export function chunkPagesForSummarization(
   if (rawChunks.length === 0) {
     throw new PdfSummarizeError(
       "SUMMARIZE_SCANNED_PDF_NO_TEXT",
-      "Este PDF não contém texto extraível para sumarização.",
+      translate("pdfSummarize.errorNoExtractableText"),
     );
   }
 
@@ -439,7 +465,7 @@ function defaultWorkerFactory(): SummarizeWorkerLike {
   if (typeof Worker === "undefined") {
     throw new PdfSummarizeError(
       "SUMMARIZE_MODEL_UNAVAILABLE",
-      "Web Workers não estão disponíveis neste ambiente.",
+      translate("pdfSummarize.errorWorkersUnavailable"),
     );
   }
   return new Worker(new URL("./pdf-summarize.worker.ts", import.meta.url), {
@@ -464,17 +490,17 @@ export async function summarizePdfDocument(
   const startedAt = performance.now();
 
   if (options.signal?.aborted) {
-    throw new PdfSummarizeError("SUMMARIZE_CANCELLED", "Resumo cancelado pelo usuário.");
+    throw new PdfSummarizeError("SUMMARIZE_CANCELLED", translate("pdfSummarize.errorCancelled"));
   }
 
   if (options.pdfBytes.byteLength === 0) {
-    throw new PdfSummarizeError("SUMMARIZE_EMPTY_PDF", "O arquivo PDF está vazio.");
+    throw new PdfSummarizeError("SUMMARIZE_EMPTY_PDF", translate("pdfSummarize.errorEmptyFile"));
   }
 
   if (options.pdfBytes.byteLength > SUMMARIZE_LIMITS.maxInputBytes) {
     throw new PdfSummarizeError(
       "SUMMARIZE_INPUT_TOO_LARGE",
-      "O PDF excede o limite de 128 MB para resumo local no navegador.",
+      translate("pdfSummarize.errorInputTooLarge"),
     );
   }
 
@@ -486,7 +512,7 @@ export async function summarizePdfDocument(
   });
 
   if (options.signal?.aborted) {
-    throw new PdfSummarizeError("SUMMARIZE_CANCELLED", "Resumo cancelado pelo usuário.");
+    throw new PdfSummarizeError("SUMMARIZE_CANCELLED", translate("pdfSummarize.errorCancelled"));
   }
 
   const chunked = chunkPagesForSummarization(extracted.pages, {
@@ -501,7 +527,7 @@ export async function summarizePdfDocument(
     device === "webgpu" ? SUMMARIZE_MODEL.webgpuDtype : SUMMARIZE_MODEL.wasmDtype;
 
   if (options.signal?.aborted) {
-    throw new PdfSummarizeError("SUMMARIZE_CANCELLED", "Resumo cancelado pelo usuário.");
+    throw new PdfSummarizeError("SUMMARIZE_CANCELLED", translate("pdfSummarize.errorCancelled"));
   }
 
   // Reaproveita apenas se já existir um worker vivo; caso contrário cria instância dedicada.
@@ -532,15 +558,20 @@ export async function summarizePdfDocument(
 
     const handleAbort = () => {
       terminateSummarizeWorker();
-      fail(new PdfSummarizeError("SUMMARIZE_CANCELLED", "Resumo cancelado pelo usuário."));
+      fail(
+        new PdfSummarizeError(
+          "SUMMARIZE_CANCELLED",
+          getSummarizeErrorMessage("SUMMARIZE_CANCELLED"),
+        ),
+      );
     };
 
-    const handleError = (event: ErrorEvent) => {
+    const handleError = (_event: ErrorEvent) => {
       terminateSummarizeWorker();
       fail(
         new PdfSummarizeError(
           "SUMMARIZE_RUNTIME_FAILED",
-          event.message || "Falha inesperada no worker local de IA.",
+          getSummarizeErrorMessage("SUMMARIZE_RUNTIME_FAILED"),
         ),
       );
     };
@@ -558,7 +589,7 @@ export async function summarizePdfDocument(
         if (msg.code === "SUMMARIZE_RUNTIME_FAILED" || msg.code === "SUMMARIZE_DOWNLOAD_TIMEOUT") {
           terminateSummarizeWorker();
         }
-        fail(new PdfSummarizeError(msg.code, msg.message));
+        fail(new PdfSummarizeError(msg.code, getSummarizeErrorMessage(msg.code)));
         return;
       }
       if (msg.type === "result") {
@@ -608,11 +639,11 @@ export async function summarizePdfDocument(
 function formatModeLabel(mode: SummarizeMode): string {
   switch (mode) {
     case "executive":
-      return "Resumo Executivo";
+      return translate("pdfSummarize.modeExecutive");
     case "obligations-dates":
-      return "Obrigações, Valores e Prazos";
+      return translate("pdfSummarize.modeObligationsFull");
     case "by-section":
-      return "Resumo por Seção";
+      return translate("pdfSummarize.modeBySection");
   }
 }
 
@@ -623,21 +654,31 @@ export function buildSummaryMarkdownDocument(
   result: PdfSummaryResult,
   sourceFileName: string,
 ): string {
-  const safeName = sourceFileName.trim() || "documento.pdf";
+  const safeName = sourceFileName.trim() || `${translate("common.defaultDocumentName")}.pdf`;
   const truncationNote = result.wasTruncated
-    ? `\n> Nota de escopo: analisadas ${result.analyzedPages} de ${result.totalPages} páginas (${result.chunkCount} blocos locais).`
+    ? translate("pdfSummarize.docTruncationNote")
+        .replace("{analyzed}", String(result.analyzedPages))
+        .replace("{total}", String(result.totalPages))
+        .replace("{chunks}", String(result.chunkCount))
     : "";
 
   return [
-    `# Resumo Local — ${safeName}`,
+    translate("pdfSummarize.docHeading").replace("{fileName}", safeName),
     "",
-    `- **Modo:** ${formatModeLabel(result.mode)}`,
-    `- **Modelo local:** \`${result.modelId}\` (${result.modelLicense})`,
-    `- **Aceleração utilizada:** ${result.deviceUsed === "webgpu" ? "WebGPU" : "WASM CPU"}`,
-    `- **Cobertura:** ${result.analyzedPages} de ${result.totalPages} páginas`,
+    translate("pdfSummarize.docModeLine").replace("{mode}", formatModeLabel(result.mode)),
+    translate("pdfSummarize.docModelLine")
+      .replace("{modelId}", result.modelId)
+      .replace("{license}", result.modelLicense),
+    translate("pdfSummarize.docDeviceLine").replace(
+      "{device}",
+      result.deviceUsed === "webgpu" ? "WebGPU" : "WASM CPU",
+    ),
+    translate("pdfSummarize.docCoverageLine")
+      .replace("{analyzed}", String(result.analyzedPages))
+      .replace("{total}", String(result.totalPages)),
     truncationNote,
     "",
-    "> Síntese gerada 100% no dispositivo sem envio de dados externos. Recomenda-se revisão humana nas decisões críticas.",
+    translate("pdfSummarize.docLocalDisclaimer"),
     "",
     result.summaryMarkdown,
     "",
@@ -697,7 +738,9 @@ export async function buildSummaryPdfBytes(
   sourceFileName: string,
 ): Promise<Uint8Array> {
   const pdfDoc = await PDFDocument.create();
-  pdfDoc.setTitle(`Resumo — ${normalizeToWinAnsi(sourceFileName)}`);
+  pdfDoc.setTitle(
+    translate("pdfSummarize.pdfTitle").replace("{fileName}", normalizeToWinAnsi(sourceFileName)),
+  );
   pdfDoc.setProducer("NexoHub Resumo IA Local");
 
   const regularFont = await pdfDoc.embedFont(StandardFonts.Helvetica);
@@ -719,7 +762,12 @@ export async function buildSummaryPdfBytes(
     }
   };
 
-  const title = normalizeToWinAnsi(`Resumo Local - ${sourceFileName || "documento.pdf"}`);
+  const title = normalizeToWinAnsi(
+    translate("pdfSummarize.pdfHeaderTitle").replace(
+      "{fileName}",
+      sourceFileName || `${translate("common.defaultDocumentName")}.pdf`,
+    ),
+  );
   page.drawText(title.slice(0, 88), {
     x: marginX,
     y: cursorY,
@@ -730,9 +778,15 @@ export async function buildSummaryPdfBytes(
   cursorY -= 22;
 
   const metaLines = [
-    `Modo: ${formatModeLabel(result.mode)} | Paginas analisadas: ${result.analyzedPages}/${result.totalPages}`,
-    `Modelo: ${result.modelId} (${result.modelLicense}) | Motor: ${result.deviceUsed.toUpperCase()}`,
-    "Aviso: sintese gerada localmente no dispositivo. Confira os trechos citados [p. X] antes de decisoes criticas.",
+    translate("pdfSummarize.pdfMetaModePages")
+      .replace("{mode}", formatModeLabel(result.mode))
+      .replace("{analyzed}", String(result.analyzedPages))
+      .replace("{total}", String(result.totalPages)),
+    translate("pdfSummarize.pdfMetaModelDevice")
+      .replace("{modelId}", result.modelId)
+      .replace("{license}", result.modelLicense)
+      .replace("{device}", result.deviceUsed.toUpperCase()),
+    translate("pdfSummarize.pdfMetaDisclaimer"),
   ].map(normalizeToWinAnsi);
 
   for (const metaLine of metaLines) {

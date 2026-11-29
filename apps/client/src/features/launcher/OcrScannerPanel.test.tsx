@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { OcrScannerPanel } from "./OcrScannerPanel";
 
@@ -105,5 +105,22 @@ describe("OcrScannerPanel - Scanner a Laser e Reconhecimento OCR", () => {
     expect(screen.getByRole("button", { name: /Português/ })).toBeDisabled();
     fireEvent.click(screen.getByRole("button", { name: /Cancelar OCR/ }));
     expect(onCancel).toHaveBeenCalledOnce();
+  });
+
+  it("delega download .txt para onSaveOutput e silencia cancelamento", async () => {
+    const onSaveOutput = vi.fn().mockResolvedValue(false);
+    render(
+      <OcrScannerPanel
+        {...defaultProps}
+        recognizedText="Texto extraído"
+        onSaveOutput={onSaveOutput}
+      />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: /Baixar Arquivo \.txt/i }));
+    await waitFor(() => expect(onSaveOutput).toHaveBeenCalledOnce());
+    expect(await onSaveOutput.mock.calls[0]?.[0].text()).toBe("Texto extraído");
+    expect(onSaveOutput.mock.calls[0]?.[1]).toBe("contrato_ocr.txt");
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    expect(screen.getByDisplayValue("Texto extraído")).toBeInTheDocument();
   });
 });

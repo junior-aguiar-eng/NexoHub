@@ -37,6 +37,7 @@ import {
   type Project,
 } from "@nexohub/domain";
 import { DEFAULT_CAPABILITIES } from "@/features/capabilities/useCapabilities";
+import { translate } from "@/i18n";
 import type { DocumentCorePort } from "./document-core";
 import { compressPdfDocument, reorganizePdfDocument } from "./pdf-engine";
 
@@ -87,6 +88,12 @@ export class BrowserDocumentCorePort implements DocumentCorePort {
   private blobUrlAccessQueue: string[] = [];
   private static readonly MAX_ACTIVE_BLOB_URLS = 35;
   private activeProjectPath: string | null = null;
+  private idCounter = 0;
+
+  private nextId(prefix: string): string {
+    this.idCounter += 1;
+    return `${prefix}-${Date.now()}-${this.idCounter}`;
+  }
 
   constructor() {
     this.ensureDefaultProject();
@@ -164,7 +171,7 @@ export class BrowserDocumentCorePort implements DocumentCorePort {
     if (!data) {
       const project: Project & { path: string } = {
         id: asProjectId("proj-local"),
-        name: "Meus Documentos",
+        name: translate("common.defaultLocalProjectName"),
         path: defaultPath,
         createdAt: Date.now(),
         updatedAt: Date.now(),
@@ -189,8 +196,8 @@ export class BrowserDocumentCorePort implements DocumentCorePort {
     if (!data) {
       data = {
         project: {
-          id: asProjectId(`proj-${Date.now()}`),
-          name: "Novo Projeto",
+          id: asProjectId(this.nextId("proj")),
+          name: translate("common.defaultProjectName"),
           path,
           createdAt: Date.now(),
           updatedAt: Date.now(),
@@ -208,7 +215,11 @@ export class BrowserDocumentCorePort implements DocumentCorePort {
   }
 
   registerUploadedFile(file: File): { path: string; name: string; mimeType: string } {
-    const path = file.name;
+    const uniqueKey =
+      typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
+        ? crypto.randomUUID()
+        : `${Date.now()}-${Math.random().toString(16).slice(2, 10)}`;
+    const path = `${uniqueKey}/${file.name}`;
     this.pendingFiles.set(path, file);
     return {
       path,
@@ -242,7 +253,7 @@ export class BrowserDocumentCorePort implements DocumentCorePort {
         const req = request as CreateProjectRequest;
         const data = this.getData(req.projectPath);
         data.project = {
-          id: asProjectId(`proj-${Date.now()}`),
+          id: asProjectId(this.nextId("proj")),
           name: req.name,
           path: req.projectPath,
           createdAt: Date.now(),
@@ -297,13 +308,17 @@ export class BrowserDocumentCorePort implements DocumentCorePort {
         if (!file) throw new Error("DOCUMENT_NOT_FOUND");
         const data = this.getData(req.projectPath);
 
-        const docId = asDocumentId(`doc-${Date.now()}-${Math.random().toString(16).slice(2, 6)}`);
-        const artId = asArtifactId(`art-orig-${Date.now()}`);
+        const docId = asDocumentId(this.nextId("doc"));
+        const artId = asArtifactId(this.nextId("art-orig"));
 
         const doc: Document = {
           id: docId,
           projectId: data.project.id,
-          title: req.title || file.name || req.sourcePath.split("/").pop() || "Documento Importado",
+          title:
+            req.title ||
+            file.name ||
+            req.sourcePath.split("/").pop() ||
+            translate("common.importedDocumentTitle"),
           createdAt: Date.now(),
           updatedAt: Date.now(),
         };
@@ -344,7 +359,9 @@ export class BrowserDocumentCorePort implements DocumentCorePort {
         const data = this.getData(req.projectPath);
         const doc = data.documents.find((d) => d.id === req.documentId);
         if (!doc) {
-          throw new Error(`Documento não encontrado: ${req.documentId}`);
+          throw new Error(
+            translate("platform.browser.documentNotFound").replace("{id}", String(req.documentId)),
+          );
         }
         return doc as CommandResponse<Command>;
       }
@@ -365,7 +382,7 @@ export class BrowserDocumentCorePort implements DocumentCorePort {
           throw new Error("ARTIFACT_NOT_FOUND");
         }
 
-        const newArtId = asArtifactId(`art-cmp-${Date.now()}`);
+        const newArtId = asArtifactId(this.nextId("art-cmp"));
         const buffer = new Uint8Array(await parentBlob.arrayBuffer());
         const compressed = await compressPdfDocument(
           buffer,
@@ -393,7 +410,7 @@ export class BrowserDocumentCorePort implements DocumentCorePort {
           createdAt: Date.now(),
         };
 
-        const opId = asOperationId(`op-cmp-${Date.now()}`);
+        const opId = asOperationId(this.nextId("op-cmp"));
         const op: Operation = {
           id: opId,
           toolId: "pdf-compress",
@@ -430,7 +447,7 @@ export class BrowserDocumentCorePort implements DocumentCorePort {
         }
         if (req.pageOrder.length === 0) throw new Error("INVALID_PAGE_ORDER");
 
-        const newArtId = asArtifactId(`art-org-${Date.now()}`);
+        const newArtId = asArtifactId(this.nextId("art-org"));
         const buffer = new Uint8Array(await parentBlob.arrayBuffer());
         const pageOrders = req.pageOrder.map((pg, idx) => ({
           originalIndex: pg,
@@ -455,7 +472,7 @@ export class BrowserDocumentCorePort implements DocumentCorePort {
           createdAt: Date.now(),
         };
 
-        const opId = asOperationId(`op-org-${Date.now()}`);
+        const opId = asOperationId(this.nextId("op-org"));
         const op: Operation = {
           id: opId,
           toolId: "pdf-organize",
@@ -494,19 +511,20 @@ export class BrowserDocumentCorePort implements DocumentCorePort {
         const req = request as CreateTextRevisionRequest;
         const data = this.getData(req.projectPath);
 
-        const newArtId = asArtifactId(`art-rev-${Date.now()}`);
+        const newArtId = asArtifactId(this.nextId("art-rev"));
+        const hash = await computeSha256Hex(req.content);
         const newArt: Artifact = {
           id: newArtId,
           documentId: req.documentId,
           kind: "DERIVED",
           mimeType: "text/plain",
-          hash: `blake3-${Math.random().toString(16).slice(2, 18)}`,
+          hash,
           size: new Blob([req.content]).size,
           storagePath: `artifacts/${req.documentId}/${newArtId}.txt`,
           createdAt: Date.now(),
         };
 
-        const opId = asOperationId(`op-rev-${Date.now()}`);
+        const opId = asOperationId(this.nextId("op-rev"));
         const op: Operation = {
           id: opId,
           toolId: "text-review",
@@ -601,7 +619,7 @@ export class BrowserDocumentCorePort implements DocumentCorePort {
         const req = request as CreatePdfOverlayRequest;
         const data = this.getData(req.projectPath);
         const overlay: Overlay = {
-          id: asOverlayId(`ovl-${Date.now()}`),
+          id: asOverlayId(this.nextId("ovl")),
           artifactId: req.artifactId,
           kind: req.kind,
           data: {
@@ -629,7 +647,7 @@ export class BrowserDocumentCorePort implements DocumentCorePort {
         const req = request as CreateAnchorRequest;
         const data = this.getData(req.projectPath);
         const anchor: Anchor = {
-          id: asAnchorId(`anc-${Date.now()}`),
+          id: asAnchorId(this.nextId("anc")),
           artifactId: req.artifactId,
           kind:
             req.selector.type === "TEXT_RANGE"
@@ -653,7 +671,9 @@ export class BrowserDocumentCorePort implements DocumentCorePort {
       }
 
       default:
-        throw new Error(`Comando IPC não implementado no navegador: ${String(command)}`);
+        throw new Error(
+          translate("platform.browser.unimplementedIpc").replace("{command}", String(command)),
+        );
     }
   }
 }

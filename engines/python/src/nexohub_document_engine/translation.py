@@ -228,7 +228,9 @@ class SentencePieceCodec:
 
 
 def _configured_models_root() -> Path:
-    configured = os.environ.get("NEXOHUB_TRANSLATION_MODELS_DIR")
+    configured = os.environ.get("NEXOHUB_TRANSLATION_MODELS_DIR") or os.environ.get(
+        "NEXOHUB_MODELS_DIR"
+    )
     if not configured:
         raise TranslationUnavailableError("Diretório de modelos de tradução não configurado.")
     return Path(configured).resolve()

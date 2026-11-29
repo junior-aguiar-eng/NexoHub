@@ -72,7 +72,8 @@ export interface ImportDocumentBytesRequest {
   readonly projectPath: string;
   readonly title: string;
   readonly mimeType: string;
-  readonly bytes: readonly number[] | Uint8Array;
+  readonly bytes?: readonly number[] | Uint8Array;
+  readonly bytesBase64?: string;
 }
 
 export interface ReadArtifactBytesRequest {
@@ -98,9 +99,12 @@ export interface RecordLauncherResultRequest {
     | "pdf-to-jpg"
     | "pdf-watermark"
     | "pdf-page-numbers"
-    | "pdf-ocr";
+    | "pdf-ocr"
+    | "text-translate"
+    | "text-review";
   readonly mimeType: "application/pdf" | "application/zip" | "text/plain" | "image/jpeg";
-  readonly bytes: readonly number[] | Uint8Array;
+  readonly bytes?: readonly number[] | Uint8Array;
+  readonly bytesBase64?: string;
   readonly parameters: Readonly<Record<string, unknown>>;
 }
 
@@ -277,6 +281,8 @@ export interface OcrLineResult {
   readonly text: string;
   readonly confidence: number;
   readonly bounds: readonly [number, number, number, number];
+  readonly pageWidth?: number;
+  readonly pageHeight?: number;
 }
 
 export interface OcrToolResult {

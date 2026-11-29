@@ -24,6 +24,7 @@ import {
 import * as pdfjsLib from "pdfjs-dist/legacy/build/pdf.mjs";
 import type { RedactionArea, RedactPdfOptions } from "./pdf-engine";
 import { getVisiblePageGeometry } from "./pdf-page-geometry";
+import { getPdfjsStandardFontDataUrl } from "./pdfjs-fonts";
 
 function unsupported(): never {
   throw new Error("PDF_OCULTACAO_PERFIL_NAO_SUPORTADO");
@@ -916,6 +917,7 @@ export async function findTextRedactionRects(
   const loadingTask = pdfjsLib.getDocument({
     data: pdfBytes.slice(),
     useSystemFonts: true,
+    standardFontDataUrl: getPdfjsStandardFontDataUrl(),
     stopAtErrors: false,
   });
 

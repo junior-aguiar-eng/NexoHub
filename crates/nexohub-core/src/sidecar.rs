@@ -48,6 +48,10 @@ impl SensitiveTempDir {
     pub(crate) fn path(&self, name: &str) -> PathBuf {
         self.root.join(name)
     }
+
+    pub(crate) fn root(&self) -> &Path {
+        &self.root
+    }
 }
 
 impl Drop for SensitiveTempDir {
@@ -203,10 +207,23 @@ mod tests {
 
     #[test]
     fn terminates_on_timeout() {
+        let _lock = crate::TEST_ENV_LOCK
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
         let workspace = SensitiveTempDir::create().expect("temp");
         #[cfg(windows)]
         let mut command = {
-            let mut cmd = Command::new("powershell");
+            let powershell_path = std::env::var_os("SystemRoot")
+                .map(|root| {
+                    PathBuf::from(root)
+                        .join("System32")
+                        .join("WindowsPowerShell")
+                        .join("v1.0")
+                        .join("powershell.exe")
+                })
+                .filter(|p| p.is_file())
+                .unwrap_or_else(|| PathBuf::from("powershell"));
+            let mut cmd = Command::new(powershell_path);
             cmd.args(["-Command", "Start-Sleep -Milliseconds 3000"]);
             cmd
         };

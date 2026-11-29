@@ -166,7 +166,9 @@ export function ScanToPdfPanel({
 
   // Upload alternativo de imagens
   async function handleImageUpload(e: ChangeEvent<HTMLInputElement>) {
-    const files = Array.from(e.target.files || []);
+    const input = e.target;
+    const files = Array.from(input.files || []);
+    input.value = "";
     if (files.length === 0) return;
 
     const newPages: ScannedPageItem[] = await Promise.all(
@@ -306,9 +308,9 @@ export function ScanToPdfPanel({
               onChange={(e) => onPageSizeChange(e.target.value as "A4" | "Letter" | "fit")}
               className="w-full px-3 py-2 text-xs rounded-xl border border-border bg-surface text-text-primary focus:outline-hidden focus:ring-2 focus:ring-sky-500/40"
             >
-              <option value="A4">A4 (210 × 297 mm)</option>
-              <option value="Letter">Carta / Letter</option>
-              <option value="fit">Ajustar ao tamanho da foto</option>
+              <option value="A4">{translate("htmlToPdf.sizeA4")}</option>
+              <option value="Letter">{translate("scanToPdf.sizeLetter")}</option>
+              <option value="fit">{translate("scanToPdf.sizeFit")}</option>
             </select>
           </div>
 
@@ -324,7 +326,7 @@ export function ScanToPdfPanel({
               }
               className="w-full px-3 py-2 text-xs rounded-xl border border-border bg-surface text-text-primary focus:outline-hidden focus:ring-2 focus:ring-sky-500/40"
             >
-              <option value="auto">Automática (baseada na foto)</option>
+              <option value="auto">{translate("scanToPdf.orientationAuto")}</option>
               <option value="portrait">{translate("htmlToPdf.orientationPortrait")}</option>
               <option value="landscape">{translate("htmlToPdf.orientationLandscape")}</option>
             </select>
@@ -371,7 +373,7 @@ export function ScanToPdfPanel({
             {/* Framing Guide Overlay */}
             <div className="absolute inset-8 border-2 border-dashed border-white/60 rounded-xl pointer-events-none flex items-center justify-center">
               <span className="text-[11px] font-semibold text-white/80 bg-black/50 px-2.5 py-1 rounded-full uppercase tracking-wider">
-                Enquadre o documento aqui
+                {translate("scanToPdf.framingGuide")}
               </span>
             </div>
 
@@ -397,11 +399,10 @@ export function ScanToPdfPanel({
           <div className="flex flex-col items-center justify-center p-12 border-2 border-dashed border-border rounded-2xl bg-surface text-center">
             <ScanLine className="w-12 h-12 text-sky-500 mb-4" />
             <h3 className="text-base font-semibold text-text-primary mb-1">
-              Nenhuma página digitalizada ainda
+              {translate("scanToPdf.emptyTitle")}
             </h3>
             <p className="text-xs text-text-tertiary mb-6 max-w-sm">
-              Clique em "Iniciar Câmera" para fotografar páginas de documentos ou carregue fotos do
-              seu dispositivo.
+              {translate("scanToPdf.emptyDesc")}
             </p>
             <Button
               type="button"
@@ -412,7 +413,7 @@ export function ScanToPdfPanel({
               className="text-xs"
             >
               <Camera className="w-4 h-4 mr-1.5" />
-              Iniciar Câmera
+              {translate("scanToPdf.startCamera")}
             </Button>
           </div>
         ) : (
@@ -436,7 +437,7 @@ export function ScanToPdfPanel({
                     {/* Top Bar with Number and Actions */}
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <span className="shrink-0 whitespace-nowrap text-xs font-semibold px-2 py-0.5 rounded-full bg-surface-secondary text-text-secondary">
-                        Pág. {idx + 1}
+                        {translate("common.pageShort").replace("{page}", String(idx + 1))}
                       </span>
 
                       <div className="flex items-center gap-1">
@@ -463,7 +464,7 @@ export function ScanToPdfPanel({
                     <div className="relative w-full aspect-[1/1.414] rounded-lg overflow-hidden border border-border bg-black/5 flex items-center justify-center">
                       <img
                         src={previewUrls.get(item.id)}
-                        alt={`Página digitalizada ${idx + 1}`}
+                        alt={translate("scanToPdf.pageAlt").replace("{page}", String(idx + 1))}
                         draggable={false}
                         style={{
                           transform: `rotate(${item.rotation || 0}deg)`,

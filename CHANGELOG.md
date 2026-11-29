@@ -1,5 +1,26 @@
 # Changelog
 
+## [0.2.8] - 2026-11-28
+
+### Corrigido — Confiabilidade E2E, Contratos IPC/HTTP e Runtimes (`F01`–`F25`)
+
+- **Contratos IPC, MIME e Persistência (`F01`, `F22`)**: Adicionado `normalizeLauncherOutputMimeType` no cliente para remover parâmetros (`;charset=utf-8`), tratar caixa mista e normalizar tipos de saída; ampliado o conjunto de IDs aceitos em `TauriDocumentCorePort.persistLauncherResult` e `nexohub-core::commands::record_launcher_result` para incluir `"text-review"` e `"text-translate"`; gravação atômica adotada em `save_launcher_output` e preservação do nome original na gravação de arquivos gerados.
+- **Editor PDF e HTML→PDF (`F02`, `F12`)**: Correção da conversão geométrica de blocos OCR `[x0, y0, x1, y1]` (canvas 2×) em retângulos normalizados dentro dos limites da página em `PdfEditorPanel`, propagação de `AbortSignal` ao trocar/desmontar página e exibição de sucesso somente após confirmação real de `commit()`; ajuste da camada de texto invisível em `html-to-pdf-converter.ts` para preservar espaços simples na extração via PDF.js e validação contra arquivo vazio (`0 B`).
+- **Runtimes Desktop, Sidecars e Superpoderes (`F03`, `F06`, `F07`, `F08`)**: Registro explícito de caminhos (`configure_runtime_root`, `configure_models_dir`), unificação de `NEXOHUB_MODELS_DIR` / `NEXOHUB_TRANSLATION_MODELS_DIR` em Rust e Python, suporte a layout aninhado e plano para `languagetool-commandline.jar` em `capabilities.rs`, descoberta determinística do sidecar `engines/python/src` independente do diretório de trabalho em `python_engine.rs`, ativação do fluxo nativo para `execute_ocr` (modo texto com fallback seguro) e `translate_text`, cancelamento cooperativo de downloads (`Arc<AtomicBool>`), `install_capability` assíncrono em `spawn_blocking` e extração ZIP com `BufReader`/`BufWriter`, validação CRC-32 e limites anti-Zip-Bomb parametrizados em `office_engine.rs`.
+- **Web Híbrida e Backend HTTP (`F04`, `F05`)**: `HttpDocumentCorePort` alinhado ao `cloudEnabled=false` (`ADR-020`), ocultando ferramentas `desktop-or-cloud` enquanto a nuvem estiver desabilitada; `nexohub-server` atualizado para aceitar `"extract_pdf_images"`, `"list_capabilities"`, `"convert_office_document"` via `spawn_blocking` e cargas `bytesBase64` (`DefaultBodyLimit` de `70 MiB` para manter teto de `50 MiB` decodificados sem erro `413`).
+- **Navegação SPA, Exportação e Estado dos Painéis (`F09`, `F10`, `F13`–`F22`)**: Criação de `saveOrDownloadBlob` para exportação nativa/web unificada em 5 painéis, substituição de links `#/...` por navegação SPA via `onNavigateToTool`, preservação de rotas SPA (`/conta`, `/cloud/login`, `/pdf`) e conclusão `emailLink` Desktop em `CloudLoginPage.tsx`, suporte explícito a `NEXOHUB_E2E_DIALOG_DIR` para a suíte Desktop (`windows-pages-e2e.spec.ts`), correções de estado em `text-review`, `pdf-summarize`, `pdf-split` (`>48` páginas e intervalo invertido), `text-compare` (suporte `.docx` e ordenação assíncrona), `UnlockPdfPanel` (banner único de erro sem duplicação de `role="alert"`), `ScanToPdfPanel`, guarda de saída `completedStayInWorkspace` e restauração de `popstate`.
+
+### Arquitetura, Hardening, i18n e Governança (`F11`, `F23`–`F25`)
+
+- **Adiamento formal de `/studio` (`ADR-022`, `F11`)**: Publicado `docs/adr/ADR-022-adiamento-superficie-studio.md`, alinhado `docs/ARCHITECTURE.md`, redirecionado `/studio` para `/pdf` e removidos 3 arquivos órfãos da camada UI (`OpenStudioCTA.tsx`, `RecentProjects.tsx`, `styles/studio.css`) preservando `packages/domain` e `packages/tool-sdk`.
+- **Hardening Rust e Testes Paralelos (`F23`)**: Drenagem limitada de `stderr` e `SensitiveTempDir` em `office_engine.rs`, desbloqueio de `VAULT_LOCK` antes de chamadas de rede em `cloud_identity` com escrita atômica e isolamento de variáveis de ambiente entre testes paralelos via `TEST_ENV_LOCK`.
+- **i18n Canônica `pt-BR` e Higiene (`F24`, `F25`)**: Migração completa de strings literais voltadas ao usuário para `apps/client/src/i18n/pt-BR.ts` com teste de conformidade (`i18n-compliance.test.ts`), configuração unificada de `standardFontDataUrl` do PDF.js (`pdfjs-fonts.ts`), IDs únicos por arquivo em `BrowserDocumentCorePort`, alinhamento de override `vite` (`^8.3.7`) em `pnpm-workspace.yaml` e sincronização de versão para `0.2.8`.
+
+### Limitações Conhecidas
+
+- O download automático do snapshot `20261027` do LanguageTool (`languagetool.org`) retorna HTTP `404` na origem oficial; o manifesto do `ADR-018` permanece preservado e o teste `#[ignore]` `language_tool::tests::executes_installed_pt_br_snapshot` aguarda espelho válido ou `-ArchiveDirectory`.
+- Os `39` testes `#[ignore]` de `crates/nexohub-server` continuam dependentes de `FIRESTORE_EMULATOR_HOST` em loopback (executados no job `hybrid-ledger-emulator` do CI).
+
 ## [0.2.7] - 2026-11-26
 
 ### Corrigido — Runtime Desktop & Execução

@@ -1,5 +1,6 @@
 import type { CommandRequest, CommandResponse, DocumentCoreCommand } from "@nexohub/contracts";
 import { ToolRunError } from "@nexohub/tool-sdk";
+import { translate } from "@/i18n";
 import type { DocumentCorePort } from "./document-core";
 
 declare global {
@@ -12,19 +13,36 @@ declare global {
 
 import { tauriSupportedToolIds } from "./tool-availability";
 
+export type LauncherOutputMimeType =
+  | "text/plain"
+  | "application/zip"
+  | "image/jpeg"
+  | "application/pdf";
+
+export function normalizeLauncherOutputMimeType(
+  toolId: string,
+  rawMimeType: string,
+): LauncherOutputMimeType {
+  if (toolId === "text-compare" || toolId === "text-translate" || toolId === "text-review") {
+    return "text/plain";
+  }
+  const normalized = rawMimeType.split(";")[0]?.trim().toLowerCase() ?? "";
+  if (normalized === "application/zip") return "application/zip";
+  if (normalized === "image/jpeg") return "image/jpeg";
+  if (normalized === "text/plain") return "text/plain";
+  return "application/pdf";
+}
+
 export class TauriDocumentCorePort implements DocumentCorePort {
   readonly supportedToolIds: ReadonlySet<string> = tauriSupportedToolIds;
-  readonly ocrEngine = "browser" as const;
-  readonly translationEngine = "browser" as const;
+  readonly ocrEngine = "core" as const;
+  readonly translationEngine = "core" as const;
 
   private projectPath: string | null = null;
 
   async saveOutputFile(request: { blob: Blob; fileName: string }): Promise<boolean> {
     if (request.blob.size > 256 * 1024 * 1024) {
-      throw new ToolRunError(
-        "INVALID_INPUT",
-        "O arquivo excede o limite de 256 MiB para exportação.",
-      );
+      throw new ToolRunError("INVALID_INPUT", translate("platform.tauri.exportTooLarge"));
     }
     const path = await this.invoke("save_launcher_output", {
       fileName: request.fileName,
@@ -36,7 +54,9 @@ export class TauriDocumentCorePort implements DocumentCorePort {
   private async ensureProjectPath(): Promise<string> {
     if (!this.projectPath) {
       const folder = await this.invoke("pick_project_folder", {});
-      if (!folder) throw new ToolRunError("CANCELLED", "Seleção da pasta cancelada.");
+      if (!folder) {
+        throw new ToolRunError("CANCELLED", translate("platform.tauri.folderPickCancelled"));
+      }
       const normalized = folder.path.replace(/[\\/]$/, "");
       const projectPath = normalized.toLowerCase().endsWith(".nexohub")
         ? normalized
@@ -68,7 +88,9 @@ export class TauriDocumentCorePort implements DocumentCorePort {
       | "pdf-to-jpg"
       | "pdf-watermark"
       | "pdf-page-numbers"
-      | "pdf-ocr";
+      | "pdf-ocr"
+      | "text-translate"
+      | "text-review";
     files: readonly File[];
     output: Blob;
     parameters: Readonly<Record<string, unknown>>;
@@ -80,14 +102,17 @@ export class TauriDocumentCorePort implements DocumentCorePort {
       request.files.some((file) => file.size > limit) ||
       request.output.size > limit
     ) {
-      throw new ToolRunError("INVALID_INPUT", "A operação excede os limites da interface desktop.");
+      throw new ToolRunError("INVALID_INPUT", translate("platform.tauri.operationLimit"));
     }
     const projectPath = await this.ensureProjectPath();
     const imported = [];
     for (const file of request.files) {
+      const normalizedFileType = file.type.split(";")[0]?.trim().toLowerCase() ?? "";
       const mimeType =
-        file.type ||
-        (request.toolId === "text-compare"
+        normalizedFileType ||
+        (request.toolId === "text-compare" ||
+        request.toolId === "text-translate" ||
+        request.toolId === "text-review"
           ? "text/plain"
           : request.toolId === "images-to-pdf"
             ? "image/jpeg"
@@ -101,16 +126,7 @@ export class TauriDocumentCorePort implements DocumentCorePort {
         }),
       );
     }
-    const mimeType =
-      request.toolId === "text-compare"
-        ? "text/plain"
-        : request.output.type === "application/zip"
-          ? "application/zip"
-          : request.output.type === "image/jpeg"
-            ? "image/jpeg"
-            : request.output.type === "text/plain"
-              ? "text/plain"
-              : "application/pdf";
+    const mimeType = normalizeLauncherOutputMimeType(request.toolId, request.output.type);
     const result = await this.invoke("record_launcher_result", {
       projectPath,
       documentId: imported[0].document.id,
@@ -135,10 +151,7 @@ export class TauriDocumentCorePort implements DocumentCorePort {
     compressionLevel?: "less" | "recommended" | "extreme";
   }): Promise<Blob> {
     if (request.file.size > 256 * 1024 * 1024) {
-      throw new ToolRunError(
-        "INVALID_INPUT",
-        "O arquivo excede o limite de 256 MiB da interface desktop.",
-      );
+      throw new ToolRunError("INVALID_INPUT", translate("platform.tauri.fileLimit"));
     }
     const projectPath = await this.ensureProjectPath();
     const buffer = await request.file.arrayBuffer();

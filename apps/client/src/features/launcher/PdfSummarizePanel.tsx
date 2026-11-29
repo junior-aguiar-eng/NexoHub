@@ -29,6 +29,7 @@ import {
   type PdfSummaryResult,
   preflightSummarizeHardware,
 } from "@/platform/pdf-summarizer";
+import { saveOrDownloadBlob } from "@/platform/save-output";
 import { ToolWorkspace } from "./ToolWorkspace";
 import "./PdfSummarizePanel.css";
 
@@ -52,6 +53,7 @@ export interface PdfSummarizePanelProps {
   readonly onGoToOcr?: () => void;
   readonly onReset: () => void;
   readonly onBack?: () => void;
+  readonly onSaveOutput?: (blob: Blob, fileName: string) => Promise<boolean>;
 }
 
 function formatBytesMb(bytes: number): string {
@@ -64,17 +66,6 @@ function formatFileSize(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;
   if (bytes < 1024 * 1024) return `${formatter.format(bytes / 1024)} KB`;
   return `${formatter.format(bytes / (1024 * 1024))} MB`;
-}
-
-function triggerBlobDownload(blob: Blob, fileName: string): void {
-  const url = URL.createObjectURL(blob);
-  const link = document.createElement("a");
-  link.href = url;
-  link.download = fileName;
-  document.body.appendChild(link);
-  link.click();
-  document.body.removeChild(link);
-  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
 function formatMessage(key: MessageKey, vars: Record<string, string>): string {
@@ -172,10 +163,19 @@ export function PdfSummarizePanel({
   onGoToOcr,
   onReset,
   onBack,
+  onSaveOutput,
 }: PdfSummarizePanelProps) {
   const titleId = useId();
   const [copiedSummary, setCopiedSummary] = useState<PdfSummaryResult | null>(null);
+  const [exportErrorState, setExportErrorState] = useState<{
+    result: PdfSummaryResult;
+    message: string;
+  } | null>(null);
   const copied = copiedSummary !== null && copiedSummary === result;
+  const exportError =
+    exportErrorState !== null && exportErrorState.result === result
+      ? exportErrorState.message
+      : null;
 
   const hardware = useMemo(
     () => hardwareProfile ?? preflightSummarizeHardware(),
@@ -198,31 +198,54 @@ export function PdfSummarizePanel({
     }
   };
 
-  const handleExportMarkdown = () => {
-    if (!result) return;
-    const content = buildSummaryMarkdownDocument(result, fileName);
-    triggerBlobDownload(
-      new Blob([content], { type: "text/markdown;charset=utf-8" }),
-      `${baseFileName}_resumo.md`,
+  const saveSummaryBlob = async (blob: Blob, targetFileName: string) => {
+    await saveOrDownloadBlob(
+      onSaveOutput ? (req) => onSaveOutput(req.blob, req.fileName) : undefined,
+      blob,
+      targetFileName,
     );
   };
 
-  const handleExportTxt = () => {
+  const handleExportMarkdown = async () => {
     if (!result) return;
-    const content = buildSummaryPlainText(result, fileName);
-    triggerBlobDownload(
-      new Blob([content], { type: "text/plain;charset=utf-8" }),
-      `${baseFileName}_resumo.txt`,
-    );
+    setExportErrorState(null);
+    try {
+      const content = buildSummaryMarkdownDocument(result, fileName);
+      await saveSummaryBlob(
+        new Blob([content], { type: "text/markdown;charset=utf-8" }),
+        `${baseFileName}_resumo.md`,
+      );
+    } catch {
+      setExportErrorState({ result, message: translate("pdfSummarize.exportError") });
+    }
+  };
+
+  const handleExportTxt = async () => {
+    if (!result) return;
+    setExportErrorState(null);
+    try {
+      const content = buildSummaryPlainText(result, fileName);
+      await saveSummaryBlob(
+        new Blob([content], { type: "text/plain;charset=utf-8" }),
+        `${baseFileName}_resumo.txt`,
+      );
+    } catch {
+      setExportErrorState({ result, message: translate("pdfSummarize.exportError") });
+    }
   };
 
   const handleExportPdf = async () => {
     if (!result) return;
-    const bytes = await buildSummaryPdfBytes(result, fileName);
-    triggerBlobDownload(
-      new Blob([bytes as unknown as BlobPart], { type: "application/pdf" }),
-      `${baseFileName}_resumo.pdf`,
-    );
+    setExportErrorState(null);
+    try {
+      const bytes = await buildSummaryPdfBytes(result, fileName);
+      await saveSummaryBlob(
+        new Blob([bytes as unknown as BlobPart], { type: "application/pdf" }),
+        `${baseFileName}_resumo.pdf`,
+      );
+    } catch {
+      setExportErrorState({ result, message: translate("pdfSummarize.exportError") });
+    }
   };
 
   const modeOptions: ReadonlyArray<{
@@ -431,6 +454,15 @@ export function PdfSummarizePanel({
 
           <p className="summarize-disclaimer">{translate("pdfSummarize.reviewDisclaimer")}</p>
 
+          {exportError && (
+            <div className="summarize-alert" role="alert">
+              <div className="summarize-alert-title">
+                <AlertTriangle size={16} aria-hidden="true" />
+                <span>{exportError}</span>
+              </div>
+            </div>
+          )}
+
           <div className="summarize-export-grid">
             <Button
               type="button"
@@ -449,11 +481,21 @@ export function PdfSummarizePanel({
                   : translate("pdfSummarize.copyButton")}
               </span>
             </Button>
-            <Button type="button" variant="secondary" size="compact" onClick={handleExportMarkdown}>
+            <Button
+              type="button"
+              variant="secondary"
+              size="compact"
+              onClick={() => void handleExportMarkdown()}
+            >
               <Download size={14} aria-hidden="true" />
               <span>{translate("pdfSummarize.exportMd")}</span>
             </Button>
-            <Button type="button" variant="secondary" size="compact" onClick={handleExportTxt}>
+            <Button
+              type="button"
+              variant="secondary"
+              size="compact"
+              onClick={() => void handleExportTxt()}
+            >
               <Download size={14} aria-hidden="true" />
               <span>{translate("pdfSummarize.exportTxt")}</span>
             </Button>

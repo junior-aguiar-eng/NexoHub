@@ -15,6 +15,7 @@ import {
   showText,
   TextRenderingMode,
 } from "pdf-lib";
+import { translate } from "@/i18n";
 import { parseLocalHtml } from "./html-local-document";
 import type { OcrPageData } from "./pdf-engine";
 import { addOcrTextLayer } from "./pdf-ocr-text-layer";
@@ -255,12 +256,17 @@ function sanitizeDomDocument(htmlString: string): {
 } {
   if (htmlString.length > MAX_HTML_INPUT_CHARS) {
     throw new Error(
-      `O conteúdo HTML excede o limite máximo de ${MAX_HTML_INPUT_CHARS.toLocaleString("pt-BR")} caracteres.`,
+      translate("htmlToPdf.errorMaxChars").replace(
+        "{max}",
+        MAX_HTML_INPUT_CHARS.toLocaleString("pt-BR"),
+      ),
     );
   }
   if (typeof DOMParser === "undefined") {
     const titleMatch = /<title[^>]*>([^<]*)<\/title>/i.exec(htmlString);
-    const title = titleMatch?.[1].trim() ? cleanHtmlText(titleMatch[1]) : "Documento";
+    const title = titleMatch?.[1].trim()
+      ? cleanHtmlText(titleMatch[1])
+      : translate("common.defaultDocumentTitle");
     const bodyHtml = htmlString
       .replace(/<head[^>]*>[\s\S]*?<\/head>/gi, "")
       .replace(
@@ -286,7 +292,8 @@ function sanitizeDomDocument(htmlString: string): {
 
   const parsed = new DOMParser().parseFromString(htmlString, "text/html");
   const title =
-    cleanHtmlText(parsed.title || parsed.querySelector("title")?.textContent || "") || "Documento";
+    cleanHtmlText(parsed.title || parsed.querySelector("title")?.textContent || "") ||
+    translate("common.defaultDocumentTitle");
 
   parsed.querySelectorAll(BLOCKED_HTML_TAGS).forEach((node) => {
     node.remove();
@@ -310,7 +317,10 @@ function sanitizeDomDocument(htmlString: string): {
   ];
   if (allElements.length > MAX_HTML_DOM_NODES) {
     throw new Error(
-      `O documento HTML excede o limite máximo de ${MAX_HTML_DOM_NODES.toLocaleString("pt-BR")} elementos DOM.`,
+      translate("htmlToPdf.errorMaxDomNodes").replace(
+        "{max}",
+        MAX_HTML_DOM_NODES.toLocaleString("pt-BR"),
+      ),
     );
   }
   for (const element of allElements) {
@@ -683,7 +693,7 @@ function computePageSlices(
   while (cursor < totalHeight - 0.5) {
     if (slices.length >= MAX_HTML_PDF_PAGES) {
       throw new Error(
-        `O documento HTML excede o limite máximo de ${MAX_HTML_PDF_PAGES} páginas para conversão em PDF.`,
+        translate("htmlToPdf.errorMaxPages").replace("{max}", String(MAX_HTML_PDF_PAGES)),
       );
     }
     const maxBottom = cursor + contentHeightPx;
@@ -811,7 +821,7 @@ function toWinAnsiFallback(text: string, font: PDFFont): string {
   return output.trim();
 }
 
-function drawInvisibleFallbackTextLayer(
+export function drawInvisibleFallbackTextLayer(
   pdfDoc: PDFDocument,
   font: PDFFont,
   pagesData: readonly OcrPageData[],
@@ -823,15 +833,20 @@ function drawInvisibleFallbackTextLayer(
     const fontKey = page.node.newFontDictionary("NexoHtmlText", font.ref);
     for (const line of data.lines) {
       if (!line.bbox || !line.text.trim()) continue;
-      const safeText = toWinAnsiFallback(line.text, font);
+      const safeText = toWinAnsiFallback(line.text, font).replace(/\s+/g, " ").trim();
       if (!safeText) continue;
       const encoded = font.encodeText(safeText);
       const boxHeight = Math.max(4, line.bbox.y1 - line.bbox.y0);
       const boxWidth = Math.max(1, line.bbox.x1 - line.bbox.x0);
-      const fontSize = Math.max(6, Math.min(72, boxHeight * 0.85));
-      const measuredWidth = Math.max(1, font.widthOfTextAtSize(safeText, fontSize));
-      const scaleX = boxWidth / measuredWidth;
-      const pdfY = data.height - line.bbox.y1 + boxHeight * 0.15;
+      let fontSize = Math.max(6, Math.min(72, boxHeight * 0.85));
+      let measuredWidth = Math.max(1, font.widthOfTextAtSize(safeText, fontSize));
+      if (measuredWidth * 0.85 > boxWidth) {
+        fontSize = Math.max(4, fontSize * (boxWidth / measuredWidth));
+        measuredWidth = Math.max(1, font.widthOfTextAtSize(safeText, fontSize));
+      }
+      const scaleX = clamp(boxWidth / measuredWidth, 0.85, 1.15);
+      const pdfY =
+        data.height - line.bbox.y1 + Math.max(boxHeight * 0.15, (boxHeight - fontSize) * 0.5);
       page.pushOperators(
         pushGraphicsState(),
         beginText(),
@@ -858,7 +873,9 @@ function drawPageFooters(
   const totalPages = pages.length;
   for (let i = 0; i < totalPages; i++) {
     const page = pages[i];
-    const footerText = `Página ${i + 1} de ${totalPages}`;
+    const footerText = translate("workspace.pageNumbers.previewPageXofY")
+      .replace("{page}", String(i + 1))
+      .replace("{total}", String(totalPages));
     const footerWidth = fontRegular.widthOfTextAtSize(footerText, 9);
     page.drawText(footerText, {
       x: (pageWidth - footerWidth) / 2,
@@ -904,7 +921,8 @@ async function tryRenderHtmlInBrowser(
   if (bodyElement.querySelector("table")) {
     return null;
   }
-  const finalTitle = options.baseTitle || sanitized.title || "Documento";
+  const finalTitle =
+    options.baseTitle || sanitized.title || translate("common.defaultDocumentTitle");
 
   const baseCss = [
     ":where(html, body) { margin: 0; padding: 0; box-sizing: border-box; }",
@@ -1067,7 +1085,7 @@ async function tryRenderHtmlInBrowser(
  * Funciona tanto no navegador (DOMParser) quanto em ambiente de teste/headless.
  */
 function parseHtmlBlocks(htmlString: string): { title: string; blocks: BlockElement[] } {
-  let title = "Documento";
+  let title = translate("common.defaultDocumentTitle");
   const blocks: BlockElement[] = [];
 
   const titleMatch = /<title[^>]*>([^<]*)<\/title>/i.exec(htmlString);
@@ -1385,7 +1403,7 @@ export async function convertHtmlToPdfDocument(
   const bottomThreshold = margin + 30;
 
   const { title, blocks } = parseHtmlBlocks(htmlContent);
-  const finalTitle = options.baseTitle || title || "Documento";
+  const finalTitle = options.baseTitle || title || translate("common.defaultDocumentTitle");
 
   const pdfDoc = await PDFDocument.create();
   pdfDoc.setTitle(finalTitle);

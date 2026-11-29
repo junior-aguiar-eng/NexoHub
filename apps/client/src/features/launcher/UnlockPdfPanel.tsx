@@ -124,6 +124,12 @@ export function UnlockPdfPanel({
         {/* Cenário 1: Já está livre de senhas */}
         {!isCheckingStatus && !protectionStatus.isProtected ? (
           <div className="unlock-already-unlocked-card">
+            {errorMessage && (
+              <div role="alert" className="unlock-error-banner">
+                <AlertCircle size={16} color="#ef4444" />
+                <span>{errorMessage}</span>
+              </div>
+            )}
             <div className="unlock-unlocked-icon-wrapper">
               <CheckCircle2 size={36} color="#10b981" />
             </div>

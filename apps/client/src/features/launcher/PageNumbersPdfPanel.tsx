@@ -75,11 +75,18 @@ export function PageNumbersPdfPanel({
     } else if (format === "onlyX") {
       baseLabel = `${previewPage}`;
     } else if (format === "flsXofY") {
-      baseLabel = `Fls. ${previewPage} de ${totalPages}`;
+      baseLabel = translate("workspace.pageNumbers.previewFlsXofY")
+        .replace("{page}", String(previewPage))
+        .replace("{total}", String(totalPages));
     } else if (format === "flsX") {
-      baseLabel = `Fls. ${previewPage}`;
+      baseLabel = translate("workspace.pageNumbers.previewFlsX").replace(
+        "{page}",
+        String(previewPage),
+      );
     } else {
-      baseLabel = `Página ${previewPage} de ${totalPages}`;
+      baseLabel = translate("workspace.pageNumbers.previewPageXofY")
+        .replace("{page}", String(previewPage))
+        .replace("{total}", String(totalPages));
     }
 
     const trimmedPrefix = customPrefix?.trim();

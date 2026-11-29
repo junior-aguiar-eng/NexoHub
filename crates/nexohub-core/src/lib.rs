@@ -1,7 +1,7 @@
 //! Fronteira do núcleo nativo de aplicação do NexoHub.
 
 pub mod anchor_tools;
-mod atomic_file;
+pub mod atomic_file;
 mod blob_store;
 pub mod capabilities;
 pub mod cloud_identity;
@@ -22,6 +22,9 @@ pub mod text_tools;
 
 pub use error::{CoreError, CoreResult, ErrorCode};
 pub use storage::ProjectStore;
+
+#[cfg(test)]
+pub(crate) static TEST_ENV_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
 /// Identifica o núcleo nativo em diagnósticos sem expor capacidades nativas.
 #[must_use]

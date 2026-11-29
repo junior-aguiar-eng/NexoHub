@@ -148,4 +148,30 @@ describe("ScanToPdfPanel", () => {
       expect.objectContaining({ id: "p1" }),
     ]);
   });
+
+  it("limpa o valor do input após upload de imagens para permitir reenvio do mesmo arquivo", async () => {
+    const onPagesChange = vi.fn();
+    const { container } = render(
+      <ScanToPdfPanel
+        pages={[]}
+        onPagesChange={onPagesChange}
+        pageSize="A4"
+        onPageSizeChange={vi.fn()}
+        orientation="auto"
+        onOrientationChange={vi.fn()}
+        margin="small"
+        onMarginChange={vi.fn()}
+      />,
+    );
+
+    const input = container.querySelector('input[type="file"]') as HTMLInputElement;
+    const file = new File([new Uint8Array([1, 2, 3])], "scan.jpg", { type: "image/jpeg" });
+    Object.defineProperty(input, "value", {
+      writable: true,
+      value: "C:\\fakepath\\scan.jpg",
+    });
+    fireEvent.change(input, { target: { files: [file] } });
+
+    expect(input.value).toBe("");
+  });
 });

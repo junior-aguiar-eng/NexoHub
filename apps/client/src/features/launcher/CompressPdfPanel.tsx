@@ -102,7 +102,7 @@ export function CompressPdfPanel({
             {thumbnailUrl ? (
               <img
                 src={thumbnailUrl}
-                alt={`Miniatura de ${fileName}`}
+                alt={translate("common.fileThumbnailAlt").replace("{name}", fileName)}
                 className="ilovepdf-file-thumb-img"
               />
             ) : (

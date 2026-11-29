@@ -432,7 +432,44 @@ impl SessionVault {
         plain.fill(0);
         let encrypted = encrypted?;
         std::fs::create_dir_all(self.path.parent().ok_or_else(error)?).map_err(|_| error())?;
-        std::fs::write(&self.path, encrypted).map_err(|_| error())
+        match crate::atomic_file::write_atomic(&self.path, |output| output.write_all(&encrypted)) {
+            Ok(crate::atomic_file::AtomicWriteOutcome::Published) => Ok(()),
+            Ok(crate::atomic_file::AtomicWriteOutcome::DestinationExists) => {
+                let meta = std::fs::symlink_metadata(&self.path).map_err(|_| {
+                    CoreError::new(
+                        ErrorCode::StorageIo,
+                        "Não foi possível gravar a sessão com segurança.",
+                    )
+                })?;
+                if !meta.file_type().is_file() {
+                    return Err(CoreError::new(
+                        ErrorCode::StorageIo,
+                        "Não foi possível gravar a sessão com segurança.",
+                    ));
+                }
+                std::fs::remove_file(&self.path).map_err(|_| {
+                    CoreError::new(
+                        ErrorCode::StorageIo,
+                        "Não foi possível gravar a sessão com segurança.",
+                    )
+                })?;
+                match crate::atomic_file::write_atomic(&self.path, |output| {
+                    output.write_all(&encrypted)
+                }) {
+                    Ok(crate::atomic_file::AtomicWriteOutcome::Published) => Ok(()),
+                    Ok(crate::atomic_file::AtomicWriteOutcome::DestinationExists) | Err(_) => {
+                        Err(CoreError::new(
+                            ErrorCode::StorageIo,
+                            "Não foi possível gravar a sessão com segurança.",
+                        ))
+                    }
+                }
+            }
+            Err(_) => Err(CoreError::new(
+                ErrorCode::StorageIo,
+                "Não foi possível gravar a sessão com segurança.",
+            )),
+        }
     }
     pub fn load(&self) -> CoreResult<Option<SessionSecrets>> {
         let file = match std::fs::File::open(&self.path) {

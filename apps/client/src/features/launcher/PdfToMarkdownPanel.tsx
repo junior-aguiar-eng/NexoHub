@@ -13,6 +13,7 @@ import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { translate } from "@/i18n";
 import type { MarkdownReadingOrder } from "@/platform/markdown-converter";
+import { saveOrDownloadBlob } from "@/platform/save-output";
 import { PdfViewport } from "./PdfViewport";
 
 export interface PdfToMarkdownPanelProps {
@@ -36,6 +37,7 @@ export interface PdfToMarkdownPanelProps {
   pagesWithoutText?: readonly number[];
   columnPages?: readonly number[];
   onRequestOcr?: () => void;
+  onSaveOutput?: (blob: Blob, fileName: string) => Promise<boolean>;
 }
 
 function formatSize(bytes: number): string {
@@ -227,6 +229,7 @@ export function PdfToMarkdownPanel({
   pagesWithoutText = [],
   columnPages = [],
   onRequestOcr,
+  onSaveOutput,
 }: PdfToMarkdownPanelProps) {
   const [previewPage, setPreviewPage] = useState(1);
   useEffect(() => {
@@ -237,6 +240,7 @@ export function PdfToMarkdownPanel({
 
   const [viewTab, setViewTab] = useState<"rendered" | "raw">("rendered");
   const [copied, setCopied] = useState(false);
+  const [saveError, setSaveError] = useState<string | null>(null);
 
   const charCount = markdownResult?.length ?? 0;
   const wordCount = markdownResult?.trim() ? markdownResult.trim().split(/\s+/).length : 0;
@@ -253,17 +257,19 @@ export function PdfToMarkdownPanel({
     }
   };
 
-  const handleDownload = () => {
+  const handleDownload = async () => {
     if (!markdownResult) return;
+    setSaveError(null);
     const blob = new Blob([markdownResult], { type: "text/markdown;charset=utf-8" });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement("a");
-    link.href = url;
-    link.download = `${fileName.replace(/\.[^/.]+$/, "")}.md`;
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-    URL.revokeObjectURL(url);
+    try {
+      await saveOrDownloadBlob(
+        onSaveOutput ? (req) => onSaveOutput(req.blob, req.fileName) : undefined,
+        blob,
+        `${fileName.replace(/\.[^/.]+$/, "")}.md`,
+      );
+    } catch {
+      setSaveError(translate("dedicated.errorSaving"));
+    }
   };
 
   return (
@@ -328,7 +334,7 @@ export function PdfToMarkdownPanel({
                   type="button"
                   variant="primary"
                   size="compact"
-                  onClick={handleDownload}
+                  onClick={() => void handleDownload()}
                   className="gap-1.5 bg-emerald-600 hover:bg-emerald-500 text-xs text-white shadow-lg shadow-emerald-600/20"
                 >
                   <Download size={14} />
@@ -336,6 +342,12 @@ export function PdfToMarkdownPanel({
                 </Button>
               </div>
             </div>
+
+            {saveError && (
+              <p role="alert" className="text-xs text-rose-600 dark:text-rose-400">
+                {saveError}
+              </p>
+            )}
 
             {/* Aviso para documento potencialmente escaneado */}
             {pagesWithoutText.length > 0 && (
@@ -397,7 +409,7 @@ export function PdfToMarkdownPanel({
                   {activeThumbnail ? (
                     <img
                       src={activeThumbnail}
-                      alt={`Miniatura de ${fileName}`}
+                      alt={translate("common.fileThumbnailAlt").replace("{name}", fileName)}
                       className="ilovepdf-file-thumb-img"
                     />
                   ) : (
@@ -409,7 +421,10 @@ export function PdfToMarkdownPanel({
                 {fileName}
               </span>
               <span className="ilovepdf-file-card-size">
-                {formatSize(fileSizeBytes)} • {pageCount} {pageCount === 1 ? "página" : "páginas"}
+                {formatSize(fileSizeBytes)} • {pageCount}{" "}
+                {pageCount === 1
+                  ? translate("common.pageSingular")
+                  : translate("common.pagePlural")}
               </span>
             </div>
 
@@ -417,20 +432,20 @@ export function PdfToMarkdownPanel({
               <div className="rounded-lg border border-[var(--color-border)] bg-[var(--color-surface-muted)] p-3">
                 <div className="flex items-center gap-2 text-indigo-700 mb-1 text-xs font-semibold">
                   <Heading size={14} />
-                  <span>Hierarquia</span>
+                  <span>{translate("pdfToMarkdown.hierarchyTitle")}</span>
                 </div>
                 <p className="text-[11px] text-[var(--color-ink-muted)] leading-tight">
-                  Títulos #, ## e ### identificados pelo tamanho de fonte.
+                  {translate("pdfToMarkdown.hierarchyDesc")}
                 </p>
               </div>
 
               <div className="rounded-lg border border-[var(--color-border)] bg-[var(--color-surface-muted)] p-3">
                 <div className="flex items-center gap-2 text-emerald-700 mb-1 text-xs font-semibold">
                   <TableIcon size={14} />
-                  <span>Tabelas</span>
+                  <span>{translate("pdfToMarkdown.tablesTitle")}</span>
                 </div>
                 <p className="text-[11px] text-[var(--color-ink-muted)] leading-tight">
-                  Colunas tabulares formatadas na sintaxe nativa do Markdown.
+                  {translate("pdfToMarkdown.tablesDesc")}
                 </p>
               </div>
 

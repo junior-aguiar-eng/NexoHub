@@ -1,5 +1,5 @@
-import { describe, expect, it } from "vitest";
-import { withAppBase, withoutAppBase } from "./app-paths";
+import { describe, expect, it, vi } from "vitest";
+import { handleSpaLinkClick, navigateToAppPath, withAppBase, withoutAppBase } from "./app-paths";
 
 describe("caminhos de publicação", () => {
   it("preserva rotas e recursos na instalação raiz", () => {
@@ -22,5 +22,48 @@ describe("caminhos de publicação", () => {
   it("não confunde nomes que apenas começam pelo prefixo", () => {
     expect(withoutAppBase("/hub7/pdf", "/hub/")).toBe("/hub7/pdf");
     expect(withoutAppBase("/outro/pdf", "/hub/")).toBe("/outro/pdf");
+  });
+
+  it("navega via history.pushState e PopStateEvent respeitando teclas modificadoras", () => {
+    const pushSpy = vi.spyOn(window.history, "pushState");
+    const popSpy = vi.fn();
+    window.addEventListener("popstate", popSpy);
+    try {
+      navigateToAppPath("/conta", "/hub/");
+      expect(pushSpy).toHaveBeenCalledWith({}, "", "/hub/conta");
+      expect(popSpy).toHaveBeenCalledOnce();
+
+      pushSpy.mockClear();
+      popSpy.mockClear();
+      const preventDefault = vi.fn();
+      handleSpaLinkClick("/pdf")({
+        button: 0,
+        ctrlKey: true,
+        metaKey: false,
+        shiftKey: false,
+        altKey: false,
+        preventDefault,
+      });
+      expect(preventDefault).not.toHaveBeenCalled();
+      expect(pushSpy).not.toHaveBeenCalled();
+
+      handleSpaLinkClick(
+        "/pdf",
+        undefined,
+        "/",
+      )({
+        button: 0,
+        ctrlKey: false,
+        metaKey: false,
+        shiftKey: false,
+        altKey: false,
+        preventDefault,
+      });
+      expect(preventDefault).toHaveBeenCalledOnce();
+      expect(pushSpy).toHaveBeenCalledWith({}, "", "/pdf");
+    } finally {
+      window.removeEventListener("popstate", popSpy);
+      pushSpy.mockRestore();
+    }
   });
 });

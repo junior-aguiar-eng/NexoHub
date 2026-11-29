@@ -100,7 +100,7 @@ export function CropPdfPanel({
                 <div className="ilovepdf-file-thumb-placeholder" style={{ minHeight: "360px" }}>
                   <Crop size={42} style={{ color: "#ea580c", opacity: 0.6 }} />
                   <span style={{ marginTop: "0.5rem", fontSize: "0.85rem", color: "#64748b" }}>
-                    Página {currentPage}
+                    {translate("common.pagePreview").replace("{page}", String(currentPage))}
                   </span>
                 </div>
               )}
@@ -577,7 +577,9 @@ export function CropPdfPanel({
           <div style={{ fontSize: "0.75rem", color: "#475569", lineHeight: 1.4 }}>
             <span>{translate("crop.dimensionLabel")} </span>
             <strong>
-              {visibleWidthPercent}% larg. × {visibleHeightPercent}% alt.
+              {translate("crop.dimensionValues")
+                .replace("{width}", String(visibleWidthPercent))
+                .replace("{height}", String(visibleHeightPercent))}
             </strong>
           </div>
         </div>

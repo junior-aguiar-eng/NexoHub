@@ -74,7 +74,7 @@ export function PdfToWordPanel({
           <div className="pdf-word-icon-wrapper pdf-word-icon-wrapper--error">
             <FileWarning size={48} className="text-red-500" aria-hidden="true" />
           </div>
-          <h2 className="pdf-word-title text-red-600">Falha na Conversão</h2>
+          <h2 className="pdf-word-title text-red-600">{translate("pdfToWord.errorHeading")}</h2>
           <p className="pdf-word-description">{errorMessage}</p>
           <div className="pdf-word-actions mt-6">
             <Button type="button" variant="secondary" className="pdf-word-button" onClick={onReset}>

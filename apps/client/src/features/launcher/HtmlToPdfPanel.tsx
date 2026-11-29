@@ -23,7 +23,7 @@ export interface HtmlToPdfPanelProps {
 const DEFAULT_SAMPLE_HTML = `<!DOCTYPE html>
 <html>
 <head>
-  <title>Relatório Executivo</title>
+  <title>${translate("htmlToPdf.sampleTitle")}</title>
   <style>
     body { font-family: sans-serif; color: #1e293b; padding: 20px; }
     h1 { color: #0284c7; border-bottom: 2px solid #e2e8f0; padding-bottom: 8px; }
@@ -34,26 +34,26 @@ const DEFAULT_SAMPLE_HTML = `<!DOCTYPE html>
   </style>
 </head>
 <body>
-  <h1>Relatório de Desempenho</h1>
+  <h1>${translate("htmlToPdf.sampleHeading")}</h1>
   <p>${translate("htmlToPdf.sampleDescription")}</p>
   <table>
     <thead>
       <tr>
-        <th>Módulo</th>
-        <th>Status</th>
-        <th>Eficiência</th>
+        <th>${translate("htmlToPdf.sampleColModule")}</th>
+        <th>${translate("htmlToPdf.sampleColStatus")}</th>
+        <th>${translate("htmlToPdf.sampleColEfficiency")}</th>
       </tr>
     </thead>
     <tbody>
       <tr>
-        <td>Motor PDF Local</td>
-        <td>100% Operacional</td>
-        <td>Alta</td>
+        <td>${translate("htmlToPdf.sampleRow1Module")}</td>
+        <td>${translate("htmlToPdf.sampleRow1Status")}</td>
+        <td>${translate("htmlToPdf.sampleRow1Efficiency")}</td>
       </tr>
       <tr>
-        <td>Conversor HTML</td>
-        <td>Ativo</td>
-        <td>Excelente</td>
+        <td>${translate("htmlToPdf.sampleRow2Module")}</td>
+        <td>${translate("htmlToPdf.sampleRow2Status")}</td>
+        <td>${translate("htmlToPdf.sampleRow2Efficiency")}</td>
       </tr>
     </tbody>
   </table>
@@ -92,16 +92,16 @@ export function HtmlToPdfPanel({
 
   const previewSrcDoc = useMemo(() => {
     const source = isTruncatedPreview
-      ? `${debouncedHtml.slice(0, HTML_PREVIEW_FAST_LIMIT)}\n<!-- prévia parcial -->`
+      ? `${debouncedHtml.slice(0, HTML_PREVIEW_FAST_LIMIT)}\n<!-- ${translate("htmlToPdf.partialPreviewComment")} -->`
       : debouncedHtml;
     const raw =
       source ||
-      "<p style='color:#94a3b8;padding:20px;font-family:sans-serif;'>Nenhum código HTML para pré-visualizar.</p>";
+      `<p style='color:#94a3b8;padding:20px;font-family:sans-serif;'>${translate("htmlToPdf.previewEmpty")}</p>`;
     try {
       return localHtmlPreview(raw);
     } catch {
       return localHtmlPreview(
-        "<p style='color:#dc2626;padding:20px;font-family:sans-serif;'>Não foi possível gerar a pré-visualização deste código HTML.</p>",
+        `<p style='color:#dc2626;padding:20px;font-family:sans-serif;'>${translate("htmlToPdf.previewError")}</p>`,
       );
     }
   }, [debouncedHtml, isTruncatedPreview]);
@@ -110,22 +110,33 @@ export function HtmlToPdfPanel({
   function handleFileChange(e: ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0];
     if (file) {
+      if (file.size === 0) {
+        setFileError(translate("htmlToPdf.emptyFile"));
+        e.target.value = "";
+        return;
+      }
       if (file.size > MAX_HTML_FILE_BYTES) {
         setFileError(translate("htmlToPdf.fileTooLarge"));
         e.target.value = "";
         return;
       }
       setFileError(null);
-      onFileUpload(file);
       const reader = new FileReader();
       reader.onload = (event) => {
-        const text = event.target?.result as string;
-        if (text) {
-          onHtmlContentChange(text);
-          setActiveTab("code");
+        const text = typeof event.target?.result === "string" ? event.target.result : "";
+        if (!text.trim()) {
+          setFileError(translate("htmlToPdf.emptyHtml"));
+          return;
         }
+        onFileUpload(file);
+        onHtmlContentChange(text);
+        setActiveTab("code");
+      };
+      reader.onerror = () => {
+        setFileError(translate("htmlToPdf.fileReadError"));
       };
       reader.readAsText(file);
+      e.target.value = "";
     }
   }
 
@@ -160,8 +171,15 @@ export function HtmlToPdfPanel({
             )}
             <span>
               {htmlContent.length > 0
-                ? `${htmlContent.length} caracteres • ${orientation === "portrait" ? translate("htmlToPdf.orientationPortrait") : translate("htmlToPdf.orientationLandscape")}`
-                : "Insira código HTML ou carregue um arquivo .html"}
+                ? translate("htmlToPdf.charsSummary")
+                    .replace("{count}", String(htmlContent.length))
+                    .replace(
+                      "{orientation}",
+                      orientation === "portrait"
+                        ? translate("htmlToPdf.orientationPortrait")
+                        : translate("htmlToPdf.orientationLandscape"),
+                    )
+                : translate("htmlToPdf.toolbarHint")}
             </span>
           </p>
         </div>
@@ -209,9 +227,9 @@ export function HtmlToPdfPanel({
               onChange={(e) => onPageSizeChange(e.target.value as "A4" | "Letter" | "A3")}
               className="w-full px-3 py-2 text-xs rounded-xl border border-border bg-surface text-text-primary focus:outline-hidden focus:ring-2 focus:ring-amber-500/40"
             >
-              <option value="A4">A4 (210 × 297 mm)</option>
-              <option value="Letter">Carta / Letter (8.5 × 11 pol)</option>
-              <option value="A3">A3 (297 × 420 mm)</option>
+              <option value="A4">{translate("htmlToPdf.sizeA4")}</option>
+              <option value="Letter">{translate("htmlToPdf.sizeLetter")}</option>
+              <option value="A3">{translate("htmlToPdf.sizeA3")}</option>
             </select>
           </div>
 
@@ -269,14 +287,14 @@ export function HtmlToPdfPanel({
           <div className="flex flex-col items-center justify-center flex-1 min-h-[260px] p-8 border-2 border-dashed border-border rounded-2xl bg-surface text-center hover:border-amber-500/50 transition-colors">
             <UploadCloud className="w-12 h-12 text-amber-500 mb-4" />
             <h3 className="text-base font-semibold text-text-primary mb-1">
-              Selecione um arquivo HTML
+              {translate("htmlToPdf.uploadHeading")}
             </h3>
             <p className="text-xs text-text-tertiary mb-6 max-w-sm">
-              Formatos suportados: .html, .htm. O arquivo será processado 100% no seu dispositivo.
+              {translate("htmlToPdf.uploadFormats")}
             </p>
             <label className="cursor-pointer">
               <span className="px-5 py-2.5 rounded-xl bg-amber-500 text-white font-medium text-xs hover:bg-amber-600 transition-colors shadow-xs">
-                Escolher Arquivo do Computador
+                {translate("htmlToPdf.chooseFile")}
               </span>
               <input
                 type="file"
@@ -290,7 +308,7 @@ export function HtmlToPdfPanel({
               onClick={handleLoadSample}
               className="mt-4 text-xs text-amber-600 hover:underline"
             >
-              Ou carregar modelo de exemplo
+              {translate("htmlToPdf.loadSampleLink")}
             </button>
           </div>
         ) : (
@@ -300,14 +318,14 @@ export function HtmlToPdfPanel({
               <div className="flex items-center justify-between">
                 <span className="text-xs font-semibold text-text-secondary flex items-center gap-1.5">
                   <FileCode className="w-4 h-4 text-amber-500" />
-                  Código HTML
+                  {translate("htmlToPdf.codeTitle")}
                 </span>
                 <button
                   type="button"
                   onClick={handleLoadSample}
                   className="text-[11px] text-amber-600 dark:text-amber-400 hover:underline"
                 >
-                  Carregar Exemplo
+                  {translate("htmlToPdf.loadSample")}
                 </button>
               </div>
               <textarea
@@ -332,14 +350,16 @@ export function HtmlToPdfPanel({
                     onClick={() => setForceFullPreview(true)}
                     className="text-[11px] text-amber-600 dark:text-amber-400 hover:underline"
                   >
-                    Prévia rápida ({Math.round(HTML_PREVIEW_FAST_LIMIT / 1000)} mil chars) •
-                    Carregar tudo
+                    {translate("htmlToPdf.fastPreviewLoadAll").replace(
+                      "{count}",
+                      String(Math.round(HTML_PREVIEW_FAST_LIMIT / 1000)),
+                    )}
                   </button>
                 )}
               </div>
               <div className="w-full flex-1 min-h-[240px] rounded-2xl border border-border bg-white overflow-hidden shadow-xs">
                 <iframe
-                  title="Pré-visualização HTML"
+                  title={translate("htmlToPdf.previewIframeTitle")}
                   srcDoc={previewSrcDoc}
                   sandbox=""
                   className="w-full h-full border-none"

@@ -2,7 +2,7 @@
 
 Este documento é a fonte de verdade para o inventário, status funcional, plataformas atendidas, executores e limitações operacionais de todas as ferramentas do NexoHub.
 
-Inventário-base de 23/10/2026, reconciliado documentalmente em 16/11/2026 com os agrupamentos da interface, o `coreToolRegistry` (`42` ferramentas) e a versão `0.2.6`. Esta revisão não amplia a homologação universal além dos perfis restritos documentados.
+Inventário-base de 23/10/2026, reconciliado documentalmente em 28/11/2026 com os agrupamentos da interface, o `coreToolRegistry` (`42` ferramentas) e a versão `0.2.8`. Esta revisão não amplia a homologação universal além dos perfis restritos documentados.
 
 ---
 

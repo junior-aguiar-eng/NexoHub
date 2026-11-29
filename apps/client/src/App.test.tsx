@@ -1,6 +1,7 @@
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { App } from "./App";
+import { withAppBase } from "./platform/app-paths";
 import { registerToolNavigationGuard } from "./platform/tool-navigation-guard";
 
 describe("App", () => {
@@ -271,6 +272,68 @@ describe("App", () => {
       }
     } finally {
       clickSpy.mockRestore();
+    }
+  });
+
+  it("limpa initialFilesForTool no popstate após navegação via GlobalDropzone sem vazar arquivo para a rota anterior (F20)", async () => {
+    window.history.pushState({}, "", "/comprimir-pdf");
+    render(<App />);
+
+    expect(screen.getByRole("heading", { name: "Comprimir PDF" })).toBeInTheDocument();
+    expect(screen.getByText(/Selecionar arquivo PDF/i)).toBeInTheDocument();
+
+    const pdf1 = new File(["%PDF-1.4\n1"], "vazamento1.pdf", { type: "application/pdf" });
+    const pdf2 = new File(["%PDF-1.4\n2"], "vazamento2.pdf", { type: "application/pdf" });
+    const dataTransfer = {
+      types: ["Files"],
+      files: [pdf1, pdf2],
+    };
+
+    fireEvent(window, Object.assign(new Event("dragenter"), { dataTransfer }));
+    fireEvent(window, Object.assign(new Event("drop"), { dataTransfer }));
+
+    await waitFor(() =>
+      expect(screen.getByRole("heading", { level: 1, name: "Juntar PDF" })).toBeInTheDocument(),
+    );
+
+    window.history.pushState({}, "", "/comprimir-pdf");
+    fireEvent(window, new PopStateEvent("popstate"));
+
+    await waitFor(() =>
+      expect(screen.getByRole("heading", { name: "Comprimir PDF" })).toBeInTheDocument(),
+    );
+    expect(screen.getByText(/Selecionar arquivo PDF/i)).toBeInTheDocument();
+    expect(screen.queryByText("vazamento1.pdf")).not.toBeInTheDocument();
+  });
+
+  it("normaliza /studio para /pdf via history.replaceState no mount e no popstate e renderiza o Hub sem Studio (F11)", () => {
+    const replaceSpy = vi.spyOn(window.history, "replaceState");
+    try {
+      window.history.pushState({}, "", withAppBase("/studio"));
+      const { container } = render(<App />);
+
+      expect(replaceSpy).toHaveBeenCalledWith(expect.anything(), "", withAppBase("/pdf"));
+      expect(window.location.pathname).toBe(withAppBase("/pdf"));
+      expect(screen.getByRole("heading", { name: /Seus PDFs, prontos/ })).toBeInTheDocument();
+      expect(
+        container.querySelector(".studio-shell, .studio-cta, .recent-projects-section"),
+      ).toBeNull();
+
+      replaceSpy.mockClear();
+      window.history.pushState({}, "", withAppBase("/studio"));
+      fireEvent(window, new PopStateEvent("popstate"));
+
+      expect(replaceSpy).toHaveBeenCalledWith(expect.anything(), "", withAppBase("/pdf"));
+      expect(window.location.pathname).toBe(withAppBase("/pdf"));
+      expect(screen.getByRole("heading", { name: /Seus PDFs, prontos/ })).toBeInTheDocument();
+
+      replaceSpy.mockClear();
+      window.history.pushState({}, "", withAppBase("/conta"));
+      fireEvent(window, new PopStateEvent("popstate"));
+      expect(replaceSpy).not.toHaveBeenCalled();
+      expect(window.location.pathname).toBe(withAppBase("/conta"));
+    } finally {
+      replaceSpy.mockRestore();
     }
   });
 });

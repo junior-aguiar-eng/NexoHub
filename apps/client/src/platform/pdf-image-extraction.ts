@@ -11,6 +11,7 @@ import {
 } from "pdf-lib";
 import * as pdfjs from "pdfjs-dist/legacy/build/pdf.mjs";
 import pdfjsWorker from "pdfjs-dist/legacy/build/pdf.worker.min.mjs?url";
+import { getPdfjsStandardFontDataUrl } from "./pdfjs-fonts";
 
 export interface ExtractedImage {
   readonly id: string;
@@ -118,6 +119,7 @@ async function decodeImage(doc: PDFDocument, image: ImageResource): Promise<Uint
   pdfjs.GlobalWorkerOptions.workerSrc = pdfjsWorker;
   const task = pdfjs.getDocument({
     data: await container.save(),
+    standardFontDataUrl: getPdfjsStandardFontDataUrl(),
     isOffscreenCanvasSupported: false,
     isImageDecoderSupported: false,
     useWasm: false,

@@ -697,6 +697,7 @@ fn launcher_result_command_rejects_invalid_tool_and_records_split_zip() {
         tool_id: "pdf-protect".to_owned(),
         mime_type: "application/zip".to_owned(),
         bytes: zip.clone(),
+        bytes_base64: None,
         parameters: json!({"intervals": [[1, 1]]}),
     };
     assert_eq!(
@@ -737,6 +738,7 @@ fn launcher_result_records_watermark_and_jpg_and_ocr() {
         tool_id: "pdf-watermark".to_owned(),
         mime_type: "application/pdf".to_owned(),
         bytes: watermark_pdf.clone(),
+        bytes_base64: None,
         parameters: json!({"watermarkText": "CONFIDENCIAL"}),
     };
     let wm_res = record_launcher_result(wm_req).unwrap();
@@ -751,6 +753,7 @@ fn launcher_result_records_watermark_and_jpg_and_ocr() {
         tool_id: "pdf-to-jpg".to_owned(),
         mime_type: "image/jpeg".to_owned(),
         bytes: jpg_bytes.clone(),
+        bytes_base64: None,
         parameters: json!({}),
     };
     let jpg_res = record_launcher_result(jpg_req).unwrap();
@@ -765,6 +768,7 @@ fn launcher_result_records_watermark_and_jpg_and_ocr() {
         tool_id: "pdf-ocr".to_owned(),
         mime_type: "text/plain".to_owned(),
         bytes: ocr_text.clone(),
+        bytes_base64: None,
         parameters: json!({"ocrLanguage": "por"}),
     };
     let ocr_res = record_launcher_result(ocr_req).unwrap();

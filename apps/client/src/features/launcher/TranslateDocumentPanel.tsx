@@ -3,6 +3,7 @@ import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { translate } from "@/i18n";
 import type { TranslationLanguage, TranslationProgressInfo } from "@/platform/browser-translator";
+import { saveOrDownloadBlob } from "@/platform/save-output";
 
 type TranslateDocumentPanelProps = {
   browserModel?: boolean;
@@ -25,6 +26,7 @@ type TranslateDocumentPanelProps = {
   loadedBytes?: number;
   totalBytes?: number;
   onCancel?: () => void;
+  onSaveOutput?: (blob: Blob, fileName: string) => Promise<boolean>;
 };
 
 export function TranslateDocumentPanel({
@@ -47,8 +49,10 @@ export function TranslateDocumentPanel({
   loadedBytes,
   totalBytes,
   onCancel,
+  onSaveOutput,
 }: TranslateDocumentPanelProps) {
   const [copied, setCopied] = useState(false);
+  const [saveError, setSaveError] = useState<string | null>(null);
 
   async function handleCopy() {
     if (!translatedText) return;
@@ -59,17 +63,19 @@ export function TranslateDocumentPanel({
     } catch {}
   }
 
-  function handleDownload() {
+  async function handleDownload() {
     if (!translatedText) return;
+    setSaveError(null);
     const blob = new Blob([translatedText], { type: "text/plain;charset=utf-8" });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = outputFileName;
-    document.body.appendChild(a);
-    a.click();
-    document.body.removeChild(a);
-    URL.revokeObjectURL(url);
+    try {
+      await saveOrDownloadBlob(
+        onSaveOutput ? (req) => onSaveOutput(req.blob, req.fileName) : undefined,
+        blob,
+        outputFileName,
+      );
+    } catch {
+      setSaveError(translate("dedicated.errorSaving"));
+    }
   }
 
   return (
@@ -336,7 +342,7 @@ export function TranslateDocumentPanel({
             <Button
               variant="ghost"
               size="compact"
-              onClick={handleDownload}
+              onClick={() => void handleDownload()}
               disabled={!translatedText || isRunning}
               title={translate("workspace.translate.downloadTooltip")}
             >
@@ -347,6 +353,12 @@ export function TranslateDocumentPanel({
             </Button>
           </div>
         </div>
+
+        {saveError && (
+          <p role="alert" style={{ margin: 0, fontSize: "0.8rem", color: "#dc2626" }}>
+            {saveError}
+          </p>
+        )}
 
         <textarea
           className="text-translate-output-textarea"

@@ -25,7 +25,8 @@ export interface ComparisonReportOptions {
 /** Pares incorporados sequencialmente evitam reter os PNGs de todos os pares. */
 export async function createComparisonReportWriter(options: ComparisonReportOptions = {}) {
   const check = () => {
-    if (options.signal?.aborted) throw new DOMException("Comparação cancelada", "AbortError");
+    if (options.signal?.aborted)
+      throw new DOMException(translate("pdfCompare.cancelled"), "AbortError");
   };
   check();
   let bytes = options.fontBytes;

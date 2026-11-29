@@ -337,7 +337,7 @@ export function SignPdfPanel({
                 <div className="ilovepdf-file-thumb-placeholder" style={{ minHeight: "380px" }}>
                   <PenTool size={42} style={{ color: "#059669", opacity: 0.6 }} />
                   <span style={{ marginTop: "0.5rem", fontSize: "0.85rem", color: "#64748b" }}>
-                    Página {currentPage}
+                    {translate("common.pagePreview").replace("{page}", String(currentPage))}
                   </span>
                 </div>
               )}

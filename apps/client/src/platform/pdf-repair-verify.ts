@@ -1,5 +1,6 @@
 import * as pdfjs from "pdfjs-dist/legacy/build/pdf.mjs";
 import parserUrl from "pdfjs-dist/legacy/build/pdf.worker.min.mjs?url";
+import { getPdfjsStandardFontDataUrl } from "./pdfjs-fonts";
 
 /** Reabre todas as páginas da saída em leitor independente, sem executar scripts do documento. */
 export async function verifyRepairedPdf(bytes: Uint8Array, expectedPages: number): Promise<void> {
@@ -12,6 +13,7 @@ export async function verifyRepairedPdf(bytes: Uint8Array, expectedPages: number
       stopAtErrors: true,
       disableFontFace: true,
       useSystemFonts: false,
+      standardFontDataUrl: getPdfjsStandardFontDataUrl(),
       maxImageSize: 16_000_000,
     });
     const pdf = await task.promise;

@@ -42,6 +42,7 @@ export type PdfToolPanelProps = {
   handleExecute: () => Promise<void>;
   handleReset: () => void;
   handleSaveOutput: () => Promise<void>;
+  onSaveOutput?: (blob: Blob, fileName: string) => Promise<boolean>;
   handleRemoveFile: (index: number) => void;
   handleReorderFiles: (fromIndex: number, toIndex: number) => void;
   handleRotateAll: () => void;
@@ -306,6 +307,7 @@ export function renderPdfToolPanel(p: PdfToolPanelProps): React.ReactNode | unde
         markdownResult={p.markdownResult}
         onMarkdownResultChange={p.setMarkdownResult}
         isConverting={p.status === "running"}
+        onSaveOutput={p.onSaveOutput}
       />
     );
   }

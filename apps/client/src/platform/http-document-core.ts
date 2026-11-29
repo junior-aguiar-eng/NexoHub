@@ -6,9 +6,22 @@ import type {
 } from "@nexohub/contracts";
 import type { ImportedDocument } from "@nexohub/domain";
 import { ToolRunError } from "@nexohub/tool-sdk";
+import { translate } from "@/i18n";
 import { withAppBase } from "./app-paths";
 import type { DocumentCorePort } from "./document-core";
+import { normalizeLauncherOutputMimeType } from "./tauri-document-core";
 import { httpSupportedToolIds } from "./tool-availability";
+
+const BASE64_CHUNK_SIZE = 32 * 1024;
+
+export function uint8ArrayToBase64(bytes: Uint8Array): string {
+  const parts: string[] = [];
+  for (let offset = 0; offset < bytes.length; offset += BASE64_CHUNK_SIZE) {
+    const chunk = bytes.subarray(offset, offset + BASE64_CHUNK_SIZE);
+    parts.push(String.fromCharCode(...chunk));
+  }
+  return btoa(parts.join(""));
+}
 
 export class HttpDocumentCorePort implements DocumentCorePort {
   readonly ocrEngine = "browser" as const;
@@ -132,7 +145,7 @@ export class HttpDocumentCorePort implements DocumentCorePort {
         name: string;
       };
       if (!folder?.path) {
-        throw new ToolRunError("EXECUTION_FAILED", "Falha ao alocar sessão no servidor.");
+        throw new ToolRunError("EXECUTION_FAILED", translate("platform.http.sessionAllocFailed"));
       }
       const projectPath = folder.path;
       try {
@@ -161,7 +174,7 @@ export class HttpDocumentCorePort implements DocumentCorePort {
       projectPath: project.path,
       title: request.file.name,
       mimeType: "application/pdf",
-      bytes: Array.from(new Uint8Array(buffer)),
+      bytesBase64: uint8ArrayToBase64(new Uint8Array(buffer)),
     })) as ImportedDocument;
 
     const result = (
@@ -209,7 +222,9 @@ export class HttpDocumentCorePort implements DocumentCorePort {
       | "pdf-to-jpg"
       | "pdf-watermark"
       | "pdf-page-numbers"
-      | "pdf-ocr";
+      | "pdf-ocr"
+      | "text-translate"
+      | "text-review";
     files: readonly File[];
     output: Blob;
     parameters: Readonly<Record<string, unknown>>;
@@ -218,9 +233,12 @@ export class HttpDocumentCorePort implements DocumentCorePort {
     const importedList: ImportedDocument[] = [];
     for (const file of request.files) {
       const buffer = await file.arrayBuffer();
+      const normalizedFileType = file.type.split(";")[0]?.trim().toLowerCase() ?? "";
       const mimeType =
-        file.type ||
-        (request.toolId === "text-compare"
+        normalizedFileType ||
+        (request.toolId === "text-compare" ||
+        request.toolId === "text-translate" ||
+        request.toolId === "text-review"
           ? "text/plain"
           : request.toolId === "images-to-pdf"
             ? "image/jpeg"
@@ -229,31 +247,21 @@ export class HttpDocumentCorePort implements DocumentCorePort {
         projectPath: project.path,
         title: file.name,
         mimeType,
-        bytes: Array.from(new Uint8Array(buffer)),
+        bytesBase64: uint8ArrayToBase64(new Uint8Array(buffer)),
       })) as ImportedDocument;
       importedList.push(imported);
     }
 
-    const outputMimeType = request.output.type.split(";")[0].trim().toLowerCase();
-    const mimeType =
-      request.toolId === "text-compare"
-        ? "text/plain"
-        : outputMimeType === "application/zip"
-          ? "application/zip"
-          : outputMimeType === "image/jpeg"
-            ? "image/jpeg"
-            : outputMimeType === "text/plain"
-              ? "text/plain"
-              : "application/pdf";
+    const mimeType = normalizeLauncherOutputMimeType(request.toolId, request.output.type);
 
-    const outBytes = Array.from(new Uint8Array(await request.output.arrayBuffer()));
+    const outBytesBase64 = uint8ArrayToBase64(new Uint8Array(await request.output.arrayBuffer()));
     const result = (await this.invoke("record_launcher_result", {
       projectPath: project.path,
       documentId: importedList[0].document.id,
       inputArtifactIds: importedList.map((i) => i.artifact.id),
       toolId: request.toolId,
       mimeType,
-      bytes: outBytes,
+      bytesBase64: outBytesBase64,
       parameters: request.parameters,
     })) as PdfToolResult;
 
@@ -302,7 +310,10 @@ export class HttpDocumentCorePort implements DocumentCorePort {
       });
     } catch (networkError) {
       const err = new Error(
-        `Falha de comunicação com o servidor NexoHub: ${(networkError as Error).message}`,
+        translate("platform.http.networkError").replace(
+          "{message}",
+          (networkError as Error).message,
+        ),
       ) as Error & { code?: string };
       err.code = "NETWORK_ERROR";
       throw err;
@@ -329,7 +340,11 @@ export class HttpDocumentCorePort implements DocumentCorePort {
       } catch {
         // Ignora falha de parse no corpo de erro
       }
-      const message = errorData?.message || `Erro HTTP ${response.status}: ${response.statusText}`;
+      const message =
+        errorData?.message ||
+        translate("platform.http.httpError")
+          .replace("{status}", String(response.status))
+          .replace("{statusText}", response.statusText);
       const code = errorData?.code || "INTERNAL_ERROR";
       const err = new Error(message) as Error & { code?: string };
       err.code = code;
@@ -341,10 +356,7 @@ export class HttpDocumentCorePort implements DocumentCorePort {
       const token = response.headers.get("X-NexoHub-Session");
       const folder = result as CommandResponse<"pick_project_folder">;
       if (!token || !folder?.path) {
-        throw new ToolRunError(
-          "EXECUTION_FAILED",
-          "O servidor não forneceu uma credencial de sessão.",
-        );
+        throw new ToolRunError("EXECUTION_FAILED", translate("platform.http.missingSessionToken"));
       }
       this.sessionToken = token;
       this.sessionProjectPath = folder.path;

@@ -2,7 +2,7 @@ import type { CloudParticipant, CloudUsage } from "@nexohub/contracts";
 import { useEffect, useState } from "react";
 import { NexoHubLogoIcon } from "@/components/NexoHubLogoIcon";
 import { translate as t } from "@/i18n";
-import { withAppBase } from "@/platform/app-paths";
+import { handleSpaLinkClick, withAppBase } from "@/platform/app-paths";
 import type { CloudAccountPort } from "@/platform/cloud-account";
 import { CloudIdentityError, type CloudProfile } from "@/platform/cloud-identity";
 import { AccountAvatar } from "./AccountAvatar";
@@ -86,7 +86,12 @@ export function CloudAccountPage({ account: provided }: { account?: CloudAccount
   );
   return (
     <main className="cloud-account-page">
-      <a className="account-brand" href={withAppBase("/pdf")} aria-label="NexoHub">
+      <a
+        className="account-brand"
+        href={withAppBase("/pdf")}
+        onClick={handleSpaLinkClick("/pdf")}
+        aria-label="NexoHub"
+      >
         <NexoHubLogoIcon />
         <span>NexoHub</span>
       </a>
@@ -96,7 +101,11 @@ export function CloudAccountPage({ account: provided }: { account?: CloudAccount
       {view.kind === "signedOut" && (
         <section className="cloud-account-card">
           <p>{t("account.page.signedOut")}</p>
-          <a className="cloud-account-action" href={withAppBase("/cloud/login")}>
+          <a
+            className="cloud-account-action"
+            href={withAppBase("/cloud/login")}
+            onClick={handleSpaLinkClick("/cloud/login")}
+          >
             {t("account.signIn")}
           </a>
         </section>
@@ -165,7 +174,11 @@ export function CloudAccountPage({ account: provided }: { account?: CloudAccount
           <p className="cloud-account-note">{t("account.page.localNote")}</p>
         </>
       )}
-      <a className="cloud-account-back" href={withAppBase("/pdf")}>
+      <a
+        className="cloud-account-back"
+        href={withAppBase("/pdf")}
+        onClick={handleSpaLinkClick("/pdf")}
+      >
         {t("account.page.back")}
       </a>
     </main>

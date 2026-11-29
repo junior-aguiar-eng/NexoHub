@@ -1,7 +1,6 @@
 @import "tailwindcss";
 @import "@fontsource-variable/inter";
 @import "./styles/tokens-base.css";
-@import "./styles/studio.css";
 @import "./styles/launcher.css";
 @import "./styles/workspace-shell.css";
 @import "./styles/tools-panels.css";

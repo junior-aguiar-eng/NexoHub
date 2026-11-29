@@ -11,10 +11,11 @@ import {
   PDFString,
 } from "pdf-lib";
 import * as pdfjsLib from "pdfjs-dist/legacy/build/pdf.mjs";
-import { withAppBase } from "./app-paths";
+import { translate } from "../i18n";
 import type { OcrPageData } from "./pdf-engine";
 import { addOcrTextLayer } from "./pdf-ocr-text-layer";
 import { getVisiblePageGeometry } from "./pdf-page-geometry";
+import { getPdfjsStandardFontDataUrl } from "./pdfjs-fonts";
 
 export type PdfAConformance = "2b" | "1b";
 export type PdfAFontStrategy = "preserve-vector" | "compatibility-raster";
@@ -548,9 +549,7 @@ async function defaultBrowserRasterizer(
   if (!hasOffscreen && !hasDom) {
     throw new Error("PDFA_RASTERIZER_UNAVAILABLE");
   }
-  const origin = globalThis.location?.origin;
-  const standardFontDataUrl =
-    origin && origin !== "null" ? new URL(withAppBase("standard_fonts/"), origin).href : undefined;
+  const standardFontDataUrl = getPdfjsStandardFontDataUrl();
   const task = pdfjsLib.getDocument({
     data: pdfBytes.slice(),
     useSystemFonts: true,
@@ -619,9 +618,7 @@ async function defaultTextExtractor(
   pageNumbers: readonly number[],
   signal?: AbortSignal,
 ): Promise<OcrPageData[]> {
-  const origin = globalThis.location?.origin;
-  const standardFontDataUrl =
-    origin && origin !== "null" ? new URL(withAppBase("standard_fonts/"), origin).href : undefined;
+  const standardFontDataUrl = getPdfjsStandardFontDataUrl();
   const task = pdfjsLib.getDocument({
     data: pdfBytes.slice(),
     useSystemFonts: true,
@@ -800,26 +797,31 @@ export async function verifyPdfaStructure(
   try {
     doc = await PDFDocument.load(pdfBytes, { ignoreEncryption: true, updateMetadata: false });
   } catch {
-    return { valid: false, issues: ["Não foi possível abrir o PDF gerado para verificação."] };
+    return { valid: false, issues: [translate("platform.pdfa.issueCannotOpen")] };
   }
 
-  if (doc.isEncrypted) issues.push("PDF/A não permite criptografia.");
+  if (doc.isEncrypted) issues.push(translate("platform.pdfa.issueEncrypted"));
 
   const intents = doc.catalog.lookupMaybe(PDFName.of("OutputIntents"), PDFArray);
   // ISO 19005-1 e ISO 19005-2 determinam sempre /S /GTS_PDFA1 no OutputIntent do PDF/A.
   const expectedSubtype = "/GTS_PDFA1";
   if (!intents || intents.size() === 0) {
-    issues.push("Ausência de OutputIntents no catálogo.");
+    issues.push(translate("platform.pdfa.issueMissingOutputIntents"));
   } else {
     const first = intents.lookupMaybe(0, PDFDict);
     const sub = first?.get(PDFName.of("S"))?.toString();
     if (sub !== expectedSubtype) {
-      issues.push(`OutputIntent com subtipo incompatível: ${sub ?? "ausente"}.`);
+      issues.push(
+        translate("platform.pdfa.issueInvalidSubtype").replace(
+          "{subtype}",
+          sub ?? translate("platform.pdfa.issueMissingSubtypeValue"),
+        ),
+      );
     }
     const iccRef = first?.get(PDFName.of("DestOutputProfile"));
     const iccStream = lookupRawStream(doc, iccRef);
     if (!iccStream) {
-      issues.push("Perfil ICC DestOutputProfile ausente.");
+      issues.push(translate("platform.pdfa.issueMissingIcc"));
     } else {
       try {
         const raw = iccStream.dict.has(PDFName.of("Filter"))
@@ -827,7 +829,7 @@ export async function verifyPdfaStructure(
           : iccStream.contents;
         validateIccProfileBytes(raw);
       } catch {
-        issues.push("Stream de perfil ICC inválido.");
+        issues.push(translate("platform.pdfa.issueInvalidIccStream"));
       }
     }
   }
@@ -835,37 +837,42 @@ export async function verifyPdfaStructure(
   const metaRef = doc.catalog.get(PDFName.of("Metadata"));
   const metaStream = lookupRawStream(doc, metaRef);
   if (!metaStream) {
-    issues.push("Pacote XMP /Metadata ausente.");
+    issues.push(translate("platform.pdfa.issueMissingMetadata"));
   } else {
     const xml = new TextDecoder().decode(metaStream.contents);
     const expectedPart = conformance === "1b" ? "1" : "2";
     if (!xml.includes(`<pdfaid:part>${expectedPart}</pdfaid:part>`)) {
-      issues.push("Metadado XMP sem declaração pdfaid:part esperada.");
+      issues.push(translate("platform.pdfa.issueMissingPart"));
     }
     if (!xml.includes("<pdfaid:conformance>B</pdfaid:conformance>")) {
-      issues.push("Metadado XMP sem declaração pdfaid:conformance B.");
+      issues.push(translate("platform.pdfa.issueMissingConformance"));
     }
   }
 
   const trailerId = doc.context.trailerInfo.ID;
   if (!(trailerId instanceof PDFArray) || trailerId.size() < 2) {
-    issues.push("Trailer /ID ausente.");
+    issues.push(translate("platform.pdfa.issueMissingTrailerId"));
   }
 
   const diag = await inspectPdfForPdfa(pdfBytes);
   if (diag.unembeddedStandardFonts.length > 0 || diag.unembeddedCustomFonts.length > 0) {
     issues.push(
-      `Fontes sem incorporação encontradas: ${[
-        ...diag.unembeddedStandardFonts,
-        ...diag.unembeddedCustomFonts,
-      ].join(", ")}.`,
+      translate("platform.pdfa.issueUnembeddedFonts").replace(
+        "{fonts}",
+        [...diag.unembeddedStandardFonts, ...diag.unembeddedCustomFonts].join(", "),
+      ),
     );
   }
   if (diag.prohibitedActions.length > 0) {
-    issues.push(`Ações proibidas remanescentes: ${diag.prohibitedActions.join(", ")}.`);
+    issues.push(
+      translate("platform.pdfa.issueProhibitedActions").replace(
+        "{actions}",
+        diag.prohibitedActions.join(", "),
+      ),
+    );
   }
   if (conformance === "1b" && diag.hasTransparency) {
-    issues.push("Transparência encontrada em perfil PDF/A-1b.");
+    issues.push(translate("platform.pdfa.issueTransparency1b"));
   }
 
   return { valid: issues.length === 0, issues };
@@ -953,7 +960,10 @@ export async function convertPdfToPdfA(
     const textExtractor = options.pageTextExtractor ?? defaultTextExtractor;
     ocrTextPages = await textExtractor(pdfBytes, pagesToReconstruct, options.signal);
     warnings.push(
-      `${pagesToReconstruct.length} página(s) foram reconstruídas em camada visual + texto pesquisável para assegurar conformidade de fontes/cores ISO 19005.`,
+      translate("platform.pdfa.warningReconstructed").replace(
+        "{count}",
+        String(pagesToReconstruct.length),
+      ),
     );
   }
 

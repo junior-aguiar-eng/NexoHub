@@ -1,5 +1,7 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
+import { useState } from "react";
 import { describe, expect, it, vi } from "vitest";
+import * as documentReader from "@/platform/document-reader";
 import { DocumentComparePanel } from "./DocumentComparePanel";
 
 describe("DocumentComparePanel - Comparador de 2 a 3 Documentos", () => {
@@ -83,6 +85,123 @@ describe("DocumentComparePanel - Comparador de 2 a 3 Documentos", () => {
     fireEvent.click(editBtn);
 
     expect(container.querySelector(".doc-compare-textarea")).toBeInTheDocument();
+  });
+
+  it("aceita .docx nos 3 inputs de arquivo (F17)", () => {
+    const { container } = render(<DocumentComparePanel doc1Text="" doc2Text="" showDoc3 />);
+    const inputs = Array.from(container.querySelectorAll('input[type="file"]'));
+    expect(inputs).toHaveLength(3);
+    for (const input of inputs) {
+      expect(input.getAttribute("accept")).toContain(".docx");
+    }
+  });
+
+  it("ignora leitura lenta obsoleta quando uma nova leitura rápida completa antes no mesmo slot (F17)", async () => {
+    let resolveSlow: (val: string) => void = () => {};
+    let resolveFast: (val: string) => void = () => {};
+    const slowPromise = new Promise<string>((resolve) => {
+      resolveSlow = resolve;
+    });
+    const fastPromise = new Promise<string>((resolve) => {
+      resolveFast = resolve;
+    });
+    const readSpy = vi
+      .spyOn(documentReader, "readDocumentText")
+      .mockReturnValueOnce(slowPromise)
+      .mockReturnValueOnce(fastPromise);
+
+    try {
+      const onDoc1TextChange = vi.fn();
+      const onDoc1NameChange = vi.fn();
+      const { container } = render(
+        <DocumentComparePanel
+          doc1Text=""
+          doc2Text=""
+          onDoc1TextChange={onDoc1TextChange}
+          onDoc1NameChange={onDoc1NameChange}
+        />,
+      );
+      const input1 = container.querySelectorAll('input[type="file"]')[0];
+      fireEvent.change(input1, { target: { files: [new File(["a"], "lento.txt")] } });
+      fireEvent.change(input1, { target: { files: [new File(["b"], "rapido.txt")] } });
+
+      await act(async () => {
+        resolveFast("Conteúdo rápido final");
+        await fastPromise;
+      });
+      await act(async () => {
+        resolveSlow("Conteúdo lento obsoleto");
+        await slowPromise;
+      });
+
+      expect(onDoc1TextChange).toHaveBeenCalledTimes(1);
+      expect(onDoc1TextChange).toHaveBeenCalledWith("Conteúdo rápido final");
+      expect(onDoc1NameChange).toHaveBeenCalledTimes(1);
+      expect(onDoc1NameChange).toHaveBeenCalledWith("rapido.txt");
+    } finally {
+      readSpy.mockRestore();
+    }
+  });
+
+  it("limpa texto, nome e showDoc3 ao remover/limpar arquivo (F17)", () => {
+    function CompareHarness() {
+      const [doc1Text, setDoc1Text] = useState("Texto 1");
+      const [doc1Name, setDoc1Name] = useState("a.txt");
+      const [doc2Text, setDoc2Text] = useState("Texto 2");
+      const [doc2Name, setDoc2Name] = useState("b.txt");
+      const [doc3Text, setDoc3Text] = useState("Texto 3");
+      const [doc3Name, setDoc3Name] = useState("c.txt");
+      const [showDoc3, setShowDoc3] = useState(true);
+      return (
+        <>
+          <DocumentComparePanel
+            doc1Text={doc1Text}
+            doc1Name={doc1Name}
+            onDoc1TextChange={setDoc1Text}
+            onDoc1NameChange={setDoc1Name}
+            doc2Text={doc2Text}
+            doc2Name={doc2Name}
+            onDoc2TextChange={setDoc2Text}
+            onDoc2NameChange={setDoc2Name}
+            doc3Text={doc3Text}
+            doc3Name={doc3Name}
+            onDoc3TextChange={setDoc3Text}
+            onDoc3NameChange={setDoc3Name}
+            showDoc3={showDoc3}
+            onToggleDoc3={setShowDoc3}
+          />
+          <output aria-label="Estado">
+            {JSON.stringify({
+              doc1Text,
+              doc2Text,
+              doc3Text,
+              showDoc3,
+              doc1Name,
+              doc2Name,
+              doc3Name,
+            })}
+          </output>
+        </>
+      );
+    }
+
+    render(<CompareHarness />);
+    fireEvent.click(screen.getByRole("button", { name: /Remover 3º Doc/i }));
+    expect(screen.getByLabelText("Estado")).toHaveTextContent('"doc3Text":""');
+    expect(screen.getByLabelText("Estado")).toHaveTextContent('"showDoc3":false');
+
+    fireEvent.click(screen.getByRole("button", { name: /Editar \/ Digitar/i }));
+    const clearButtons = screen.getAllByRole("button", { name: /^Limpar$/i });
+    fireEvent.click(clearButtons[0]);
+    fireEvent.click(clearButtons[1]);
+    expect(screen.getByLabelText("Estado")).toHaveTextContent('"doc1Text":""');
+    expect(screen.getByLabelText("Estado")).toHaveTextContent('"doc2Text":""');
+    expect(screen.getByLabelText("Estado")).toHaveTextContent(
+      '"doc1Name":"Documento 1 (Original)"',
+    );
+    expect(screen.getByLabelText("Estado")).toHaveTextContent(
+      '"doc2Name":"Documento 2 (Alterado)"',
+    );
   });
 });
 

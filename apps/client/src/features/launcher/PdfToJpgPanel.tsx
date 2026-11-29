@@ -110,7 +110,7 @@ export function PdfToJpgPanel({
               {activeThumbnail ? (
                 <img
                   src={activeThumbnail}
-                  alt={`Miniatura de ${fileName}`}
+                  alt={translate("common.fileThumbnailAlt").replace("{name}", fileName)}
                   className="ilovepdf-file-thumb-img"
                 />
               ) : (
@@ -129,7 +129,10 @@ export function PdfToJpgPanel({
                   borderRadius: "4px",
                 }}
               >
-                {totalPages} {totalPages === 1 ? "página" : "páginas"}
+                {totalPages}{" "}
+                {totalPages === 1
+                  ? translate("common.pageSingular")
+                  : translate("common.pagePlural")}
               </span>
             </div>
           </PdfViewport>

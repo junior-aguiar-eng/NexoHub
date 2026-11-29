@@ -138,7 +138,7 @@ export function ImageZonePlaceholder() {
                     : "text-text-tertiary hover:text-text-primary"
                 }`}
               >
-                Parâmetros
+                {translate("imageZone.tabParams")}
               </button>
               <button
                 type="button"
@@ -149,7 +149,7 @@ export function ImageZonePlaceholder() {
                     : "text-text-tertiary hover:text-text-primary"
                 }`}
               >
-                Prévia
+                {translate("imageZone.tabPreview")}
               </button>
             </div>
           </div>
@@ -161,7 +161,7 @@ export function ImageZonePlaceholder() {
                 <div className="flex items-center justify-between text-xs">
                   <span className="text-text-secondary flex items-center gap-1.5 font-medium">
                     <Sliders className="w-3.5 h-3.5 text-blue-600" />
-                    Brilho & Contraste
+                    {translate("imageZone.brightnessContrast")}
                   </span>
                   <span className="font-mono text-blue-600 font-bold">100%</span>
                 </div>
@@ -172,16 +172,20 @@ export function ImageZonePlaceholder() {
                 <div className="flex items-center justify-between text-xs mt-2">
                   <span className="text-text-secondary flex items-center gap-1.5 font-medium">
                     <Maximize2 className="w-3.5 h-3.5 text-indigo-600" />
-                    Escala e Proporção
+                    {translate("imageZone.scaleAspect")}
                   </span>
-                  <span className="font-mono text-indigo-600 font-bold">Original (1:1)</span>
+                  <span className="font-mono text-indigo-600 font-bold">
+                    {translate("imageZone.originalRatio")}
+                  </span>
                 </div>
                 <div className="w-full h-2 rounded-full bg-surface-secondary overflow-hidden">
                   <div className="h-full bg-indigo-600 rounded-full w-1/2" />
                 </div>
 
                 <div className="mt-3 p-3 rounded-xl bg-surface border border-border/80 flex items-center justify-between">
-                  <span className="text-xs text-text-tertiary">Motor Gráfico</span>
+                  <span className="text-xs text-text-tertiary">
+                    {translate("imageZone.graphicsEngine")}
+                  </span>
                   <span className="text-xs font-mono font-semibold text-text-primary">
                     WebGL 2.0 / Canvas API
                   </span>
@@ -191,10 +195,10 @@ export function ImageZonePlaceholder() {
               <div className="w-full h-full flex flex-col items-center justify-center p-4 border border-dashed border-blue-400/40 rounded-xl bg-white/40 dark:bg-black/20 text-center">
                 <Eye className="w-8 h-8 text-blue-600/70 mb-2" />
                 <span className="text-xs font-semibold text-text-primary">
-                  Área de Visualização Vetorial
+                  {translate("imageZone.vectorPreviewTitle")}
                 </span>
                 <span className="text-[11px] text-text-tertiary mt-1">
-                  Renderização de alta fidelidade sem compressão com perdas
+                  {translate("imageZone.vectorPreviewDesc")}
                 </span>
               </div>
             )}

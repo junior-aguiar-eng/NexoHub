@@ -1,9 +1,13 @@
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
-import { PDFDict, PDFDocument, PDFName, PDFRawStream } from "pdf-lib";
+import { PDFDict, PDFDocument, PDFName, PDFRawStream, StandardFonts } from "pdf-lib";
 import { getDocument } from "pdfjs-dist/legacy/build/pdf.mjs";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { convertHtmlToPdfDocument, sanitizeHtmlForPdf } from "./html-to-pdf-converter";
+import {
+  convertHtmlToPdfDocument,
+  drawInvisibleFallbackTextLayer,
+  sanitizeHtmlForPdf,
+} from "./html-to-pdf-converter";
 
 async function outputPages(html: string) {
   const result = await convertHtmlToPdfDocument(html);
@@ -622,6 +626,54 @@ describe("html-to-pdf-converter", () => {
     expect(sanitized.styleCss).not.toContain("evil.example");
     expect(sanitized.styleCss).not.toContain("image-set");
     expect(sanitized.bodyHtml).not.toContain("evil.example");
+  });
+
+  it("preserva espaço simples exato na camada invisível de fallback mesmo em caixa larga", async () => {
+    const pdfDoc = await PDFDocument.create();
+    pdfDoc.addPage([595.28, 841.89]);
+    const font = await pdfDoc.embedFont(StandardFonts.Helvetica);
+
+    drawInvisibleFallbackTextLayer(pdfDoc, font, [
+      {
+        pageNumber: 1,
+        width: 595.28,
+        height: 841.89,
+        text: "Titulo de teste\nConteudo de exemplo",
+        lines: [
+          {
+            text: "Titulo de teste",
+            bbox: { x0: 48, y0: 48, x1: 547, y1: 72 },
+          },
+          {
+            text: "Conteudo de exemplo",
+            bbox: { x0: 48, y0: 84, x1: 547, y1: 100 },
+          },
+        ],
+      },
+    ]);
+
+    const bytes = await pdfDoc.save();
+    const task = getDocument({ data: bytes.slice(), useSystemFonts: true });
+    try {
+      const parsed = await task.promise;
+      const page = await parsed.getPage(1);
+      const content = await page.getTextContent();
+      const items = content.items.filter(
+        (item): item is typeof item & { str: string; transform: number[] } =>
+          "str" in item && item.str.trim().length > 0,
+      );
+      const extracted = items.map((item) => item.str).join(" ");
+      expect(extracted).toContain("Titulo de teste");
+      expect(extracted).toContain("Conteudo de exemplo");
+      expect(extracted).not.toContain("Conteudo   de");
+      for (const item of items) {
+        const scaleRatio = Math.abs(item.transform[0] / item.transform[3]);
+        expect(scaleRatio).toBeGreaterThanOrEqual(0.85);
+        expect(scaleRatio).toBeLessThanOrEqual(1.15);
+      }
+    } finally {
+      await task.destroy();
+    }
   });
 
   it("recusa HTML que excede o limite de caracteres antes de acionar DOMParser", () => {

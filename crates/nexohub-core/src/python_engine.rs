@@ -8,15 +8,20 @@ use crate::storage::ProjectStore;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use std::env;
-use std::path::PathBuf;
-use std::process::Command;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
 use std::sync::OnceLock;
 use uuid::Uuid;
 
 static PYTHON_EXECUTABLE: OnceLock<PathBuf> = OnceLock::new();
+static PYTHON_SRC_DIR: OnceLock<PathBuf> = OnceLock::new();
 
 pub fn configure_python_executable(path: PathBuf) {
     let _ = PYTHON_EXECUTABLE.set(path);
+}
+
+pub fn configure_python_src_dir(path: PathBuf) {
+    let _ = PYTHON_SRC_DIR.set(path);
 }
 
 const MAX_SIDECAR_ARTIFACT_BYTES: u64 = 64 * 1024 * 1024;
@@ -255,45 +260,216 @@ pub struct TranslateTextResult {
     pub operation: Option<Operation>,
 }
 
-fn resolve_python() -> Option<PathBuf> {
-    if let Some(path) = env::var_os("NEXOHUB_PYTHON_EXECUTABLE")
+fn has_engine_package(src_dir: &Path) -> bool {
+    src_dir.join("nexohub_document_engine").is_dir()
+}
+
+pub(crate) fn resolve_python_src_dir(python_exe: Option<&Path>) -> Option<PathBuf> {
+    if let Some(path) = env::var_os("NEXOHUB_PYTHON_SRC_DIR")
+        .filter(|v| !v.is_empty())
         .map(PathBuf::from)
-        .filter(|p| p.is_file())
+        .filter(|p| p.is_dir())
     {
         return Some(path);
     }
-    if let Some(path) = PYTHON_EXECUTABLE.get().cloned().filter(|p| p.is_file()) {
+
+    if let Some(exe) = python_exe {
+        for ancestor in exe.ancestors().skip(1).take(5) {
+            let direct = ancestor.join("src");
+            if has_engine_package(&direct) {
+                return Some(direct);
+            }
+            let nested = ancestor.join("engines").join("python").join("src");
+            if has_engine_package(&nested) {
+                return Some(nested);
+            }
+        }
+    }
+
+    if let Some(path) = PYTHON_SRC_DIR.get().cloned().filter(|p| p.is_dir()) {
         return Some(path);
     }
-    let candidates = [
+
+    if let Some(rt) = crate::capabilities::configured_runtime_root() {
+        for ancestor in rt.ancestors().take(3) {
+            let py_src = ancestor.join("python").join("src");
+            if has_engine_package(&py_src) {
+                return Some(py_src);
+            }
+            let repo_src = ancestor.join("engines").join("python").join("src");
+            if has_engine_package(&repo_src) {
+                return Some(repo_src);
+            }
+        }
+    }
+
+    for candidate in [
+        "engines/python/src",
+        "../engines/python/src",
+        "../../engines/python/src",
+        "../../../engines/python/src",
+    ] {
+        let path = PathBuf::from(candidate);
+        if has_engine_package(&path) {
+            return Some(path);
+        }
+    }
+
+    None
+}
+
+fn python_can_import_engine(python_exe: &Path, src_dir: Option<&Path>) -> bool {
+    let mut cmd = Command::new(python_exe);
+    cmd.args([
+        "-c",
+        "import importlib.util, sys; sys.exit(0 if importlib.util.find_spec('nexohub_document_engine') else 1)",
+    ])
+    .stdin(Stdio::null())
+    .stdout(Stdio::null())
+    .stderr(Stdio::null());
+
+    if let Some(src) = src_dir {
+        let mut paths: Vec<PathBuf> = env::var_os("PYTHONPATH")
+            .map(|p| env::split_paths(&p).collect())
+            .unwrap_or_default();
+        if !paths.contains(&src.to_path_buf()) {
+            paths.insert(0, src.to_path_buf());
+        }
+        if let Ok(joined) = env::join_paths(paths) {
+            cmd.env("PYTHONPATH", joined);
+        }
+    }
+
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        cmd.creation_flags(0x0800_0000);
+    }
+
+    cmd.status().map(|s| s.success()).unwrap_or(false)
+}
+
+fn collect_python_candidates() -> Vec<(PathBuf, bool)> {
+    let mut candidates: Vec<(PathBuf, bool)> = Vec::new();
+
+    if let Some(path) = env::var_os("NEXOHUB_PYTHON_EXECUTABLE")
+        .filter(|v| !v.is_empty())
+        .map(PathBuf::from)
+        .filter(|p| p.is_file())
+    {
+        candidates.push((path, false));
+    }
+
+    if let Some(path) = PYTHON_EXECUTABLE.get().cloned().filter(|p| p.is_file()) {
+        candidates.push((path, false));
+    }
+
+    if let Some(py_dir) = env::var_os("NEXOHUB_PYTHON_DIR")
+        .filter(|v| !v.is_empty())
+        .map(PathBuf::from)
+    {
+        for rel in [
+            "Scripts/python.exe",
+            "bin/python",
+            "python.exe",
+            "python",
+            ".venv/Scripts/python.exe",
+            ".venv/bin/python",
+        ] {
+            let p = py_dir.join(rel);
+            if p.is_file() {
+                candidates.push((p, false));
+            }
+        }
+    }
+
+    if let Some(rt) = crate::capabilities::configured_runtime_root() {
+        for base_rel in [
+            "python/Scripts/python.exe",
+            "python/python.exe",
+            "python/bin/python",
+            "python/python",
+        ] {
+            let p = rt.join(base_rel);
+            if p.is_file() {
+                candidates.push((p, false));
+            }
+        }
+        if let Some(parent) = rt.parent() {
+            for rel in [
+                "engines/python/.venv/Scripts/python.exe",
+                "engines/python/.venv/bin/python",
+            ] {
+                let p = parent.join(rel);
+                if p.is_file() {
+                    candidates.push((p, false));
+                }
+            }
+        }
+    }
+
+    for rel in [
         "engines/python/.venv/Scripts/python.exe",
         "engines/python/.venv/bin/python",
         "../engines/python/.venv/Scripts/python.exe",
+        "../engines/python/.venv/bin/python",
         "../../engines/python/.venv/Scripts/python.exe",
+        "../../engines/python/.venv/bin/python",
         "../../../engines/python/.venv/Scripts/python.exe",
-    ];
-    for candidate in candidates {
-        let p = PathBuf::from(candidate);
+        "../../../engines/python/.venv/bin/python",
+    ] {
+        let p = PathBuf::from(rel);
         if p.is_file() {
-            return Some(p);
+            candidates.push((p, false));
         }
     }
-    // Tenta python no PATH
-    #[cfg(windows)]
-    let check_cmd = Command::new("where.exe").arg("python.exe").output();
-    #[cfg(not(windows))]
-    let check_cmd = Command::new("which").arg("python3").output();
 
-    check_cmd
-        .ok()
-        .filter(|output| output.status.success())
-        .and_then(|output| String::from_utf8(output.stdout).ok())
-        .and_then(|text| text.lines().next().map(|l| PathBuf::from(l.trim())))
-        .filter(|p| p.is_file())
+    #[cfg(windows)]
+    let check_cmd = {
+        let mut cmd = Command::new("where.exe");
+        cmd.arg("python.exe");
+        use std::os::windows::process::CommandExt;
+        cmd.creation_flags(0x0800_0000);
+        cmd.output()
+    };
+    #[cfg(not(windows))]
+    let check_cmd = Command::new("which").args(["-a", "python3"]).output();
+
+    if let Ok(output) = check_cmd
+        && output.status.success()
+        && let Ok(text) = String::from_utf8(output.stdout)
+    {
+        for line in text.lines() {
+            let p = PathBuf::from(line.trim());
+            if p.is_file() {
+                candidates.push((p, true));
+            }
+        }
+    }
+
+    candidates
+}
+
+fn resolve_sidecar_runtime() -> Option<(PathBuf, Option<PathBuf>)> {
+    for (exe, is_from_path) in collect_python_candidates() {
+        let src_dir = resolve_python_src_dir(Some(&exe));
+        if src_dir.is_some() && !is_from_path {
+            return Some((exe, src_dir));
+        }
+        if python_can_import_engine(&exe, src_dir.as_deref()) {
+            return Some((exe, src_dir));
+        }
+    }
+    None
+}
+
+#[must_use]
+pub fn is_sidecar_available() -> bool {
+    resolve_sidecar_runtime().is_some()
 }
 
 fn invoke_sidecar(method: &str, params: serde_json::Value) -> CoreResult<serde_json::Value> {
-    let python_exe = resolve_python().ok_or_else(|| {
+    let (python_exe, src_dir) = resolve_sidecar_runtime().ok_or_else(|| {
         CoreError::new(
             ErrorCode::ReviewUnavailable,
             "Ambiente Python local do NexoHub não encontrado. Execute 'uv sync --project engines/python'.",
@@ -320,18 +496,24 @@ fn invoke_sidecar(method: &str, params: serde_json::Value) -> CoreResult<serde_j
     let mut command = Command::new(&python_exe);
     command.args(["-m", "nexohub_document_engine"]);
 
-    // Garante que o diretório engines/python/src esteja no PYTHONPATH
-    let src_dir = PathBuf::from("engines/python/src");
-    if src_dir.exists() {
+    // Garante que o diretório engines/python/src resolvido esteja no PYTHONPATH
+    if let Some(src_dir) = src_dir {
         let mut paths: Vec<PathBuf> = env::var_os("PYTHONPATH")
             .map(|p| env::split_paths(&p).collect())
             .unwrap_or_default();
         if !paths.contains(&src_dir) {
-            paths.push(src_dir);
+            paths.insert(0, src_dir);
         }
         if let Ok(joined) = env::join_paths(paths) {
             command.env("PYTHONPATH", joined);
         }
+    }
+    if env::var_os("NEXOHUB_TRANSLATION_MODELS_DIR")
+        .filter(|v| !v.is_empty())
+        .is_none()
+        && let Some(models_dir) = crate::capabilities::configured_models_dir()
+    {
+        command.env("NEXOHUB_TRANSLATION_MODELS_DIR", models_dir);
     }
     command.env("PYTHONIOENCODING", "utf-8");
     command.env("PYTHONUTF8", "1");
@@ -1172,5 +1354,168 @@ mod tests {
             result.key_values.get("Contratante"),
             Some(&"Fulano de Tal".to_string())
         );
+    }
+
+    struct EnvAndCwdGuard {
+        orig_cwd: PathBuf,
+        orig_path: Option<std::ffi::OsString>,
+        orig_py_exe: Option<std::ffi::OsString>,
+        orig_py_src: Option<std::ffi::OsString>,
+        orig_py_dir: Option<std::ffi::OsString>,
+        orig_runtime_dir: Option<std::ffi::OsString>,
+    }
+
+    impl EnvAndCwdGuard {
+        fn capture() -> Self {
+            Self {
+                orig_cwd: env::current_dir().expect("cwd"),
+                orig_path: env::var_os("PATH"),
+                orig_py_exe: env::var_os("NEXOHUB_PYTHON_EXECUTABLE"),
+                orig_py_src: env::var_os("NEXOHUB_PYTHON_SRC_DIR"),
+                orig_py_dir: env::var_os("NEXOHUB_PYTHON_DIR"),
+                orig_runtime_dir: env::var_os("NEXOHUB_RUNTIME_DIR"),
+            }
+        }
+    }
+
+    impl Drop for EnvAndCwdGuard {
+        fn drop(&mut self) {
+            let _ = env::set_current_dir(&self.orig_cwd);
+            unsafe {
+                match &self.orig_path {
+                    Some(v) => env::set_var("PATH", v),
+                    None => env::remove_var("PATH"),
+                }
+                match &self.orig_py_exe {
+                    Some(v) => env::set_var("NEXOHUB_PYTHON_EXECUTABLE", v),
+                    None => env::remove_var("NEXOHUB_PYTHON_EXECUTABLE"),
+                }
+                match &self.orig_py_src {
+                    Some(v) => env::set_var("NEXOHUB_PYTHON_SRC_DIR", v),
+                    None => env::remove_var("NEXOHUB_PYTHON_SRC_DIR"),
+                }
+                match &self.orig_py_dir {
+                    Some(v) => env::set_var("NEXOHUB_PYTHON_DIR", v),
+                    None => env::remove_var("NEXOHUB_PYTHON_DIR"),
+                }
+                match &self.orig_runtime_dir {
+                    Some(v) => env::set_var("NEXOHUB_RUNTIME_DIR", v),
+                    None => env::remove_var("NEXOHUB_RUNTIME_DIR"),
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn resolves_python_src_dir_relative_to_exe_with_spaces_outside_repo_cwd() {
+        let _lock = crate::TEST_ENV_LOCK
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        let _guard = EnvAndCwdGuard::capture();
+
+        let base = env::temp_dir().join(format!("nexohub-py-src-{}", Uuid::new_v4()));
+        let isolated_cwd = base.join("isolated_cwd");
+        std::fs::create_dir_all(&isolated_cwd).expect("isolated cwd");
+        env::set_current_dir(&isolated_cwd).expect("set cwd");
+        unsafe {
+            env::remove_var("NEXOHUB_PYTHON_SRC_DIR");
+        }
+
+        let app_exe = base.join("app/engines/python/.venv/Scripts/python.exe");
+        let app_src = base.join("app/engines/python/src");
+        std::fs::create_dir_all(app_exe.parent().expect("parent")).expect("app exe dir");
+        std::fs::create_dir_all(app_src.join("nexohub_document_engine")).expect("app src dir");
+        std::fs::write(&app_exe, b"").expect("dummy app exe");
+
+        let spaced_exe = base.join("Pasta Com Espaco/engines/python/.venv/Scripts/python.exe");
+        let spaced_src = base.join("Pasta Com Espaco/engines/python/src");
+        std::fs::create_dir_all(spaced_exe.parent().expect("parent")).expect("spaced exe dir");
+        std::fs::create_dir_all(spaced_src.join("nexohub_document_engine"))
+            .expect("spaced src dir");
+        std::fs::write(&spaced_exe, b"").expect("dummy spaced exe");
+
+        let resolved_app = resolve_python_src_dir(Some(&app_exe));
+        let resolved_spaced = resolve_python_src_dir(Some(&spaced_exe));
+        drop(_guard);
+        let _ = std::fs::remove_dir_all(&base);
+
+        assert_eq!(resolved_app, Some(app_src));
+        assert_eq!(resolved_spaced, Some(spaced_src));
+    }
+
+    #[test]
+    fn returns_review_unavailable_when_path_python_cannot_import_engine() {
+        let _lock = crate::TEST_ENV_LOCK
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        let _guard = EnvAndCwdGuard::capture();
+
+        let base = env::temp_dir().join(format!("nexohub-py-unavail-{}", Uuid::new_v4()));
+        let isolated_cwd = base.join("cwd");
+        let fake_bin = base.join("bin");
+        std::fs::create_dir_all(&isolated_cwd).expect("cwd");
+        std::fs::create_dir_all(&fake_bin).expect("bin");
+        env::set_current_dir(&isolated_cwd).expect("set cwd");
+
+        #[cfg(windows)]
+        {
+            let sys_where =
+                PathBuf::from(env::var_os("SystemRoot").unwrap_or_else(|| "C:\\Windows".into()))
+                    .join("System32")
+                    .join("where.exe");
+            std::fs::copy(&sys_where, fake_bin.join("python.exe")).expect("copy stub exe");
+            // Mantém System32 e entradas originais do PATH após fake_bin para ferramentas do sistema
+            let sys32 = sys_where.parent().expect("sys32");
+            let mut path_entries = vec![fake_bin.clone(), sys32.to_path_buf()];
+            if let Some(orig) = env::var_os("PATH") {
+                for entry in env::split_paths(&orig) {
+                    if !path_entries.contains(&entry) {
+                        path_entries.push(entry);
+                    }
+                }
+            }
+            let joined = env::join_paths(path_entries).expect("join path");
+            unsafe {
+                env::set_var("PATH", joined);
+            }
+        }
+        #[cfg(not(windows))]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let py = fake_bin.join("python3");
+            std::fs::write(&py, "#!/bin/sh\nexit 1\n").expect("write stub");
+            let mut perms = std::fs::metadata(&py).expect("meta").permissions();
+            perms.set_mode(0o755);
+            std::fs::set_permissions(&py, perms).expect("chmod");
+            let mut path_entries = vec![
+                fake_bin.clone(),
+                PathBuf::from("/usr/bin"),
+                PathBuf::from("/bin"),
+            ];
+            if let Some(orig) = env::var_os("PATH") {
+                for entry in env::split_paths(&orig) {
+                    if !path_entries.contains(&entry) {
+                        path_entries.push(entry);
+                    }
+                }
+            }
+            let joined = env::join_paths(path_entries).expect("join path");
+            unsafe {
+                env::set_var("PATH", joined);
+            }
+        }
+
+        unsafe {
+            env::remove_var("NEXOHUB_PYTHON_EXECUTABLE");
+            env::remove_var("NEXOHUB_PYTHON_SRC_DIR");
+            env::remove_var("NEXOHUB_PYTHON_DIR");
+            env::remove_var("NEXOHUB_RUNTIME_DIR");
+        }
+
+        let err = invoke_sidecar("translate.list_models", json!({})).expect_err("deve falhar");
+        drop(_guard);
+        let _ = std::fs::remove_dir_all(&base);
+
+        assert_eq!(err.code, ErrorCode::ReviewUnavailable);
     }
 }

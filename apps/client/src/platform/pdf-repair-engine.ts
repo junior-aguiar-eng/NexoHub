@@ -13,6 +13,7 @@ import {
   PDFRawStream,
   type PDFRef,
 } from "pdf-lib";
+import { translate } from "@/i18n";
 
 export interface PdfRepairReport {
   readonly fixedHeader: boolean;
@@ -375,18 +376,31 @@ async function repairLayer1PdfLib(
   const warnings: string[] = [];
   if (invalidRefs.length > 0) {
     warnings.push(
-      `${invalidRefs.length} objeto(s) indireto(s) inválido(s) foram descartado(s) durante a reconstrução.`,
+      translate("platform.repair.warningInvalidObjects").replace(
+        "{count}",
+        String(invalidRefs.length),
+      ),
     );
   }
   if (treeResult.droppedKids > 0) {
     warnings.push(
-      `Recuperação parcial: ${treeResult.droppedKids} referência(s) de página corrompida(s) não puderam ser recuperadas.`,
+      translate("platform.repair.warningPartialDropped").replace(
+        "{count}",
+        String(treeResult.droppedKids),
+      ),
     );
   } else if (declaredPages === undefined) {
-    warnings.push(`Contagem /Count ausente em /Pages foi corrigida para ${pages.length}.`);
+    warnings.push(
+      translate("platform.repair.warningCountFixedMissing").replace(
+        "{count}",
+        String(pages.length),
+      ),
+    );
   } else if (declaredPages !== pages.length) {
     warnings.push(
-      `Contagem declarada em /Pages (/Count ${declaredPages}) divergia das ${pages.length} página(s) válida(s) e foi corrigida.`,
+      translate("platform.repair.warningCountMismatch")
+        .replace("{declared}", String(declaredPages))
+        .replace("{actual}", String(pages.length)),
     );
   }
 
@@ -501,14 +515,18 @@ async function repairLayer2Pdfium(
       check();
       const page = pdfium.FPDF_LoadPage(doc, i);
       if (!page) {
-        warnings.push(`Página ${i + 1} não pôde ser carregada e foi omitida da recuperação.`);
+        warnings.push(
+          translate("platform.repair.warningPageUnloadable").replace("{page}", String(i + 1)),
+        );
         continue;
       }
       try {
         const width = pdfium.FPDF_GetPageWidth(page);
         const height = pdfium.FPDF_GetPageHeight(page);
         if (!Number.isFinite(width * height) || width <= 0 || height <= 0) {
-          warnings.push(`Página ${i + 1} possui dimensões inválidas e foi omitida.`);
+          warnings.push(
+            translate("platform.repair.warningPageInvalidSize").replace("{page}", String(i + 1)),
+          );
           continue;
         }
         if (width * height > PDF_REPAIR_LIMITS.imagePixels) {
@@ -567,10 +585,12 @@ async function repairLayer2Pdfium(
   const totalDetectedPages = Math.max(detectedPages, recoveredPages);
   if (recoveredPages < totalDetectedPages && warnings.length === 0) {
     warnings.push(
-      `Recuperação parcial: ${recoveredPages} de ${totalDetectedPages} páginas puderam ser preservadas.`,
+      translate("platform.repair.warningPartialPreserved")
+        .replace("{recovered}", String(recoveredPages))
+        .replace("{total}", String(totalDetectedPages)),
     );
   }
-  warnings.push("Tabela xref e objetos indiretos reconstruídos via recuperação profunda.");
+  warnings.push(translate("platform.repair.warningDeepRecovery"));
 
   return {
     pdfBytes: outputBytes,

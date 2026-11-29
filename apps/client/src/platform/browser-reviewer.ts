@@ -1,4 +1,5 @@
 import { mergeReviewFindings, type ReviewFinding, reviewText } from "@nexohub/domain";
+import { translate } from "@/i18n";
 import { withAppBase } from "./app-paths";
 import { isWordIgnoredOrCustom } from "./user-vocabulary";
 
@@ -56,7 +57,11 @@ async function fetchDictionaryBuffer(
 ): Promise<Uint8Array> {
   const response = await fetch(url);
   if (!response.ok) {
-    throw new Error(`Falha ao baixar dicionário em ${url}: HTTP ${response.status}`);
+    throw new Error(
+      translate("workspace.review.browserDownloadError")
+        .replace("{url}", url)
+        .replace("{status}", String(response.status)),
+    );
   }
 
   const contentLength = response.headers.get("Content-Length");
@@ -96,7 +101,7 @@ export async function getHunspellInstance(
   onProgress?: ReviewProgressCallback,
 ): Promise<HunspellInstance> {
   if (cachedHunspell) {
-    onProgress?.(100, "Corretor ortográfico pronto.");
+    onProgress?.(100, translate("workspace.review.browserReady"));
     return cachedHunspell;
   }
 
@@ -107,9 +112,9 @@ export async function getHunspellInstance(
   isInitializing = true;
   initPromise = (async () => {
     try {
-      onProgress?.(10, "Iniciando corretor ortográfico...");
+      onProgress?.(10, translate("workspace.review.browserStarting"));
       if (!cachedBuffers) {
-        onProgress?.(25, "Carregando regras de português...");
+        onProgress?.(25, translate("workspace.review.browserLoadingRules"));
         let affData: Uint8Array | null = null;
         let dicData: Uint8Array | null = null;
 
@@ -123,13 +128,19 @@ export async function getHunspellInstance(
             const aff = await fetchDictionaryBuffer(
               withAppBase("dictionaries/pt-BR/pt_BR.aff"),
               (r) => {
-                onProgress?.(25 + Math.round(r * 25), "Carregando dicionário...");
+                onProgress?.(
+                  25 + Math.round(r * 25),
+                  translate("workspace.review.browserLoadingDictionary"),
+                );
               },
             );
             const dic = await fetchDictionaryBuffer(
               withAppBase("dictionaries/pt-BR/pt_BR.dic"),
               (r) => {
-                onProgress?.(50 + Math.round(r * 40), "Carregando vocabulário...");
+                onProgress?.(
+                  50 + Math.round(r * 40),
+                  translate("workspace.review.browserLoadingVocabulary"),
+                );
               },
             );
             affData = aff;
@@ -155,13 +166,13 @@ export async function getHunspellInstance(
         }
 
         if (!affData || !dicData) {
-          throw new Error("Não foi possível carregar os arquivos de dicionário pt-BR.");
+          throw new Error(translate("workspace.review.browserDictionaryError"));
         }
 
         cachedBuffers = { aff: affData, dic: dicData };
       }
 
-      onProgress?.(92, "Preparando revisão...");
+      onProgress?.(92, translate("workspace.review.browserPreparing"));
       const { loadModule } = await import("hunspell-asm");
       const factory = await loadModule();
       const affMounted = factory.mountBuffer(cachedBuffers.aff, "pt_BR.aff");
@@ -169,7 +180,7 @@ export async function getHunspellInstance(
       const instance = factory.create(affMounted, dicMounted);
 
       cachedHunspell = instance;
-      onProgress?.(100, "Corretor pronto.");
+      onProgress?.(100, translate("workspace.review.browserDone"));
       return instance;
     } finally {
       isInitializing = false;
@@ -292,7 +303,7 @@ export async function performBrowserReview(options: {
           original: word,
           replacement: topReplacement,
           suggestions,
-          message: `Possível erro de ortografia: "${word}".`,
+          message: translate("workspace.review.spellingSuggestion").replace("{word}", word),
         });
       }
     }

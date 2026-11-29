@@ -2,12 +2,14 @@ import { diffText, tokenizeWords } from "@nexohub/domain";
 import * as pdfjs from "pdfjs-dist/legacy/build/pdf.mjs";
 import pdfjsWorker from "pdfjs-dist/legacy/build/pdf.worker.min.mjs?url";
 import pixelmatch from "pixelmatch";
+import { translate } from "@/i18n";
 import type {
   PdfComparisonOptions,
   PdfComparisonPair,
   PdfComparisonRegion,
   PdfComparisonResult,
 } from "./pdf-comparison-types";
+import { getPdfjsStandardFontDataUrl } from "./pdfjs-fonts";
 
 /** Limites técnicos locais; textos que excedem o orçamento são recusados, nunca truncados. */
 export const PDF_COMPARISON_LIMITS = Object.freeze({
@@ -65,7 +67,7 @@ type PageInfo = {
 type Alignment = { left: PageInfo | null; right: PageInfo | null };
 
 function abortIfNeeded(signal?: AbortSignal) {
-  if (signal?.aborted) throw new DOMException("Comparação cancelada", "AbortError");
+  if (signal?.aborted) throw new DOMException(translate("pdfCompare.cancelled"), "AbortError");
 }
 
 async function png(pair: CanvasPair): Promise<string> {
@@ -229,14 +231,7 @@ export async function comparePdfDocuments(
     const isNode = typeof process !== "undefined" && Boolean(process.versions?.node);
     const inWorker =
       !isNode && typeof document === "undefined" && typeof OffscreenCanvas !== "undefined";
-    const standardFontDataUrl =
-      typeof location !== "undefined"
-        ? new URL(`${import.meta.env.BASE_URL}standard_fonts/`, location.origin).href
-        : isNode
-          ? decodeURIComponent(
-              new URL("../../public/standard_fonts/", import.meta.url).pathname,
-            ).replace(/^\/([A-Za-z]:\/)/, "$1")
-          : undefined;
+    const standardFontDataUrl = getPdfjsStandardFontDataUrl();
     const task = pdfjs.getDocument({
       data: bytes.slice(),
       useSystemFonts: !inWorker && !isNode,

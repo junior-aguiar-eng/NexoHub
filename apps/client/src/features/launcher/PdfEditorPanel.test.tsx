@@ -1,13 +1,16 @@
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, expect, it, vi } from "vitest";
+import { performBrowserOcr } from "@/platform/browser-ocr";
 import { UnavailableDocumentCorePort } from "@/platform/document-core";
 import { runLauncherTool } from "@/platform/launcher-tool-runner";
 import type { EditorRevision } from "@/platform/pdf-editor-types";
 import { allowToolNavigation } from "@/platform/tool-navigation-guard";
-import { PdfEditorPanel } from "./PdfEditorPanel";
+import { mapOcrLineToEditorElement, PdfEditorPanel } from "./PdfEditorPanel";
 
 vi.mock("@/platform/launcher-tool-runner", () => ({ runLauncherTool: vi.fn() }));
+vi.mock("@/platform/browser-ocr", () => ({ performBrowserOcr: vi.fn() }));
 const run = vi.mocked(runLauncherTool);
+const mockBrowserOcr = vi.mocked(performBrowserOcr);
 const file = new File(["pdf"], "exemplo.pdf", { type: "application/pdf" });
 const revision: EditorRevision = {
   bytes: new Uint8Array([1]),
@@ -327,4 +330,130 @@ it("desfazer até a revisão salva continua reconhecendo estado sem alterações
 it("utiliza o rotulo padrao de navegacao para retorno", () => {
   render(<PdfEditorPanel documentCore={new UnavailableDocumentCorePort()} onBack={vi.fn()} />);
   expect(screen.getByRole("button", { name: /Todas as ferramentas/i })).toBeInTheDocument();
+});
+
+it("converte bounds [x0, y0, x1, y1] em escala 2x para coordenadas normalizadas e fonte 1x", () => {
+  const el = mapOcrLineToEditorElement(
+    {
+      pageNumber: 1,
+      text: "Quadrante inferior direito",
+      confidence: 0.95,
+      bounds: [480, 960, 1080, 1240],
+      pageWidth: 1190,
+      pageHeight: 1684,
+    },
+    0,
+    { width: 595, height: 842 },
+    "ocr-1",
+  );
+  expect(el.x).toBeCloseTo(480 / 1190, 3);
+  expect(el.y).toBeCloseTo(960 / 1684, 3);
+  expect(el.width).toBeCloseTo(600 / 1190, 3);
+  expect(el.height).toBeCloseTo(280 / 1684, 3);
+  expect(el.x + el.width).toBeLessThanOrEqual(1);
+  expect(el.y + el.height).toBeLessThanOrEqual(1);
+  expect(el.fontSize).toBe(36);
+
+  const regularLine = mapOcrLineToEditorElement(
+    {
+      pageNumber: 1,
+      text: "Linha comum",
+      confidence: 0.95,
+      bounds: [100, 100, 300, 140],
+      pageWidth: 1190,
+      pageHeight: 1684,
+    },
+    0,
+    { width: 595, height: 842 },
+    "ocr-2",
+  );
+  expect(regularLine.fontSize).toBe(16);
+});
+
+it("não exibe status de sucesso quando commit do OCR falha e respeita borda direita + AbortSignal", async () => {
+  const scannedRevision: EditorRevision = {
+    ...revision,
+    pages: [{ width: 595, height: 842, texts: [] }],
+  };
+  run.mockResolvedValueOnce({
+    blob: new Blob(["pdf"]),
+    fileName: "editado.pdf",
+    categoryKey: "recent.type.pdf",
+    editorRevision: scannedRevision,
+  });
+  run.mockRejectedValueOnce(new Error("EDITOR_WORKER"));
+  mockBrowserOcr.mockResolvedValueOnce({
+    text: "Borda direita",
+    pages: 1,
+    lines: [
+      {
+        pageNumber: 1,
+        text: "Borda direita",
+        confidence: 0.9,
+        bounds: [1000, 100, 1185, 130],
+        pageWidth: 1190,
+        pageHeight: 1684,
+      },
+    ],
+    pageResults: [],
+    pageReports: [],
+    engine: "tesseract.js-wasm",
+  });
+
+  setup();
+  fireEvent.click(await screen.findByRole("button", { name: "Editar texto existente" }));
+  fireEvent.click(
+    await screen.findByRole("button", { name: "Reconhecer texto (OCR) para editar" }),
+  );
+
+  await waitFor(() =>
+    expect(mockBrowserOcr).toHaveBeenCalledWith(
+      file,
+      expect.objectContaining({
+        language: "por",
+        signal: expect.any(AbortSignal),
+      }),
+    ),
+  );
+  await waitFor(() => expect(run).toHaveBeenCalledTimes(2));
+
+  const commitCall = run.mock.calls[1][2];
+  const addedElement = commitCall.editorSnapshot?.elements[0];
+  if (!addedElement) throw new Error("Elemento OCR esperado no snapshot.");
+  expect(addedElement.x).toBeCloseTo(1000 / 1190, 3);
+  expect(addedElement.width).toBeCloseTo(185 / 1190, 3);
+  expect(addedElement.x + addedElement.width).toBeLessThanOrEqual(1);
+  expect(
+    screen.queryByText("Texto reconhecido via OCR e pronto para edição."),
+  ).not.toBeInTheDocument();
+  expect(screen.getByRole("alert")).toBeVisible();
+});
+
+it("aborta OCR em andamento ao desmontar o componente", async () => {
+  const scannedRevision: EditorRevision = {
+    ...revision,
+    pages: [{ width: 595, height: 842, texts: [] }],
+  };
+  run.mockResolvedValueOnce({
+    blob: new Blob(["pdf"]),
+    fileName: "editado.pdf",
+    categoryKey: "recent.type.pdf",
+    editorRevision: scannedRevision,
+  });
+  let capturedSignal: AbortSignal | undefined;
+  mockBrowserOcr.mockImplementationOnce((_blob, options) => {
+    capturedSignal = options?.signal;
+    return new Promise(() => {});
+  });
+
+  const view = setup();
+  fireEvent.click(await screen.findByRole("button", { name: "Editar texto existente" }));
+  fireEvent.click(
+    await screen.findByRole("button", { name: "Reconhecer texto (OCR) para editar" }),
+  );
+
+  await waitFor(() => expect(capturedSignal).toBeDefined());
+  expect(capturedSignal?.aborted).toBe(false);
+  view.unmount();
+  expect(capturedSignal?.aborted).toBe(true);
 });

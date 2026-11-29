@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { PdfToMarkdownPanel } from "./PdfToMarkdownPanel";
 
@@ -151,5 +151,22 @@ describe("PdfToMarkdownPanel - Painel de Conversão de PDF para Markdown", () =>
     expect(screen.getByText("| --- | --- |", { exact: true })).toBeInTheDocument();
     expect(screen.getByText("---", { exact: true })).toBeInTheDocument();
     expect(screen.queryByRole("table")).not.toBeInTheDocument();
+  });
+
+  it("delega download do markdown para onSaveOutput e mantém conteúdo em cancelamento", async () => {
+    const onSaveOutput = vi.fn().mockResolvedValue(false);
+    render(
+      <PdfToMarkdownPanel
+        {...defaultProps}
+        markdownResult="# Relatório Final"
+        onSaveOutput={onSaveOutput}
+      />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: /Baixar \.md/i }));
+    await waitFor(() => expect(onSaveOutput).toHaveBeenCalledOnce());
+    expect(await onSaveOutput.mock.calls[0]?.[0].text()).toBe("# Relatório Final");
+    expect(onSaveOutput.mock.calls[0]?.[1]).toBe("relatorio.md");
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    expect(screen.getByText("Relatório Final")).toBeInTheDocument();
   });
 });

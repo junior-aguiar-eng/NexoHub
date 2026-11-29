@@ -8,7 +8,7 @@ O NexoHub adota monólito modular, ports and adapters e módulos verticais. O cl
 é compartilhado pela web e pelo shell Tauri; não existe um segundo frontend desktop.
 
 ```text
-React UI (Hub de Ferramentas / Telas Dedicadas / Studio Avançado)
+React UI (Hub de Ferramentas / Telas Dedicadas; Studio Avançado adiado — ADR-022)
         |
 Application Core — Document Domain — Tool Registry
         |
@@ -94,10 +94,9 @@ O editor web (`pdf-edit`) usa PDFium WASM em worker, snapshots de comandos e val
 independente por PDF.js antes de publicar uma revisão. O guard da ferramenta ativa protege
 navegação interna com edições pendentes. Consulte [EDITAR-PDF-WEB.md](EDITAR-PDF-WEB.md).
 
-O Studio inicia como uma superfície do mesmo client, composta por árvore documental, abas, canvas e
-Inspector. O client depende de `DocumentCorePort`, tipada pelos contratos compartilhados; adapters
-de plataforma implementam a invocação sem permitir que componentes acessem Tauri, filesystem ou
-SQLite diretamente.
+> **Superfície Studio adiada (`ADR-022`):** a interface visual do **Studio** (`Nexo Layers` / `NexoFlow` e rota `/studio`) permanece **adiada fora da vitrine ativa**, conforme o [ADR-022](adr/ADR-022-adiamento-superficie-studio.md). Acessos a `/studio` no client são normalizados para `/pdf` via `history.replaceState`. Os contratos compartilhados e o motor puro de receitas permanecem preservados e testados em `packages/domain`, `packages/contracts` e `packages/tool-sdk` (`RecipeRunner`) para eventual fase futura, conforme o registro histórico abaixo:
+
+Na arquitetura planejada para fase futura, o Studio opera como superfície do mesmo client dependente de `DocumentCorePort`, tipada pelos contratos compartilhados; adapters de plataforma implementam a invocação sem permitir que componentes acessem Tauri, filesystem ou SQLite diretamente.
 
 Nexo Layers projeta originals, artifacts derivados e overlays como camadas independentes, com
 visibilidade controlada sem mutação das entidades de origem. NexoFlow representa sequências

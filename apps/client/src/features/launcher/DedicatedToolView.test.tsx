@@ -771,6 +771,11 @@ it("exibe exatamente um [role='alert'] quando pdf-unlock falha", async () => {
   const tool = launcherTools.find((item) => item.id === "pdf-unlock");
   if (!tool) throw new Error("Ferramenta pdf-unlock ausente");
 
+  const protectionSpy = vi.spyOn(pdfEngine, "checkPdfProtection").mockResolvedValue({
+    isProtected: true,
+    needsPassword: true,
+    hasPermissionsRestriction: false,
+  });
   const runSpy = vi
     .spyOn(launcherToolRunner, "runLauncherTool")
     .mockRejectedValueOnce(
@@ -787,19 +792,23 @@ it("exibe exatamente um [role='alert'] quando pdf-unlock falha", async () => {
       />,
     );
 
+    await waitFor(() => {
+      expect(protectionSpy).toHaveBeenCalled();
+      expect(container.querySelector(".unlock-badge--locked")).toBeInTheDocument();
+    });
+
     fireEvent.click(screen.getByRole("button", { name: /Desbloquear PDF/i }));
 
     await waitFor(() => {
-      const alerts = screen.getAllByRole("alert");
-      expect(alerts).toHaveLength(1);
+      expect(container.querySelector(".unlock-error-banner")).toHaveTextContent(
+        "A senha informada não abre este PDF.",
+      );
     });
 
     expect(container.querySelectorAll('[role="alert"]')).toHaveLength(1);
-    expect(container.querySelector(".unlock-error-banner")).toHaveTextContent(
-      "A senha informada não abre este PDF.",
-    );
     expect(container.querySelector(".dedicated-tool-error-alert")).toBeNull();
   } finally {
+    protectionSpy.mockRestore();
     runSpy.mockRestore();
   }
 });
